@@ -59,10 +59,10 @@ export function MirrorStrip({
   );
 }
 
-export function Snowflakes({ intensity, width }: { intensity: SnowIntensity; width: number }) {
+export function Snowflakes({ intensity, width, extra = 0 }: { intensity: SnowIntensity; width: number; extra?: number }) {
   const flakes = useMemo(() => {
     const rand = rng(77);
-    return Array.from({ length: FLAKE_COUNT[intensity] }, (_, i) => ({
+    return Array.from({ length: FLAKE_COUNT[intensity] + (intensity === 'off' ? 0 : extra) }, (_, i) => ({
       id: i,
       src: FLAKES[Math.floor(rand() * FLAKES.length)],
       left: rand() * 100,
@@ -73,7 +73,7 @@ export function Snowflakes({ intensity, width }: { intensity: SnowIntensity; wid
       spin: (rand() - 0.5) * 360,
       opacity: 0.55 + rand() * 0.45,
     }));
-  }, [intensity]);
+  }, [intensity, extra]);
 
   const scale = width < 600 ? 0.65 : 1;
   return (

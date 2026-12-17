@@ -6,6 +6,10 @@ import { festiveAudio } from '../lib/christmasAudio';
 import { playlist } from '../lib/playlistPlayer';
 import { CelebrationCanvas, type CelebrationEffect } from './CelebrationCanvas';
 import { MirrorStrip, rng, Snowflakes } from './StageBackdrop';
+import { ChristmasCountdown } from './StageFestive';
+import { chime, jingle, ting } from '../lib/sfx';
+import { FramedCard } from './FramedCard';
+import { addWishHeart } from '../hooks/useEventData';
 import { ChristmasShapeGraphic, CHRISTMAS_STICKERS } from '../lib/christmasIcons';
 import { getSubmitUrl } from '../lib/submitUrl';
 import type { CustomIcon, StageSettings, Wish } from '../types/christmas';
@@ -24,6 +28,7 @@ const FEATURE_MS = 5000;
 const IDLE_MS = 10000;
 const SCALE_KEY = 'noel-sticker-scale-v2';
 const SCALE_DEFAULT = 2;
+const SCALE_DEFAULT_MOBILE = 1; // phones: icons would otherwise swallow the small screen
 const SCALE_MIN = 0.5;
 const SCALE_MAX = 2;
 const SCALE_STEP = 0.1;
@@ -32,6 +37,7 @@ const SPEED_DEFAULT = 0.2;
 const SPEED_MIN = 0.2;
 const SPEED_MAX = 4;
 const SPEED_STEP = 0.2;
+const MILESTONES = [10, 25, 50, 100, 150, 200, 300, 400, 500];
 const MAX_WISHES = 500; // at most this many wish stickers are on screen at once
 const DECOR_COUNT = CHRISTMAS_STICKERS.length;
 // Placeholder stickers leave one by one, in this fixed (pre-shuffled) order, as real wishes arrive.
@@ -62,6 +68,98 @@ interface PushRect {
   hh: number;
 }
 
+/**
+ * Wish photo. Photos sent before faces became circular are tall ovals; stretch them sideways
+ * (by their measured opaque width/height ratio) so they show as circles.
+ */
+function WishPhoto({ src, className, plain }: { src: string; className?: string; plain: boolean }) {
+  const [fix, setFix] = useState(1);
+  useEffect(() => {
+    if (!plain) return;
+    let alive = true;
+    const img = new Image();
+    img.onload = () => {
+      const S = 48;
+      const c = document.createElement('canvas');
+      c.width = S;
+      c.height = S;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(img, 0, 0, S, S);
+      const d = ctx.getImageData(0, 0, S, S).data;
+      let x0 = S, x1 = -1, y0 = S, y1 = -1;
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          if (d[(y * S + x) * 4 + 3] > 40) {
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+          }
+        }
+      }
+      if (x1 < 0 || !alive) return;
+      const ratio = (y1 - y0 + 1) / (x1 - x0 + 1);
+      // Only a plain oval photo (no costume) is that tall; costume pictures are not corrected.
+      if (ratio > 1.12 && ratio < 1.3 && x0 > 1 && x1 < S - 2) setFix(ratio);
+    };
+    img.src = src;
+    return () => {
+      alive = false;
+    };
+  }, [src, plain]);
+  return (
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      className={`${className ?? ''} object-contain select-none`}
+      style={fix !== 1 ? { transform: `scaleX(${fix})` } : undefined}
+    />
+  );
+}
+
+function HeartButton({
+  wish,
+  vmin,
+  likedBase,
+  onLike,
+}: {
+  wish: Wish;
+  vmin: number;
+  likedBase: Record<string, number>;
+  onLike: (w: Wish) => void;
+}) {
+  const base = likedBase[wish.id];
+  const liked = base !== undefined || (() => {
+    try {
+      return window.localStorage.getItem(`noel-liked-${wish.id}`) === '1';
+    } catch {
+      return false;
+    }
+  })();
+  const count = base !== undefined ? Math.max(wish.hearts ?? 0, base + 1) : (wish.hearts ?? 0);
+  const fs = Math.max(16, Math.min(30, vmin * 0.04));
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onLike(wish);
+      }}
+      disabled={liked}
+      className="self-center mt-3 inline-flex items-center gap-2 rounded-full cursor-pointer disabled:cursor-default active:scale-95 transition-transform"
+      style={{ padding: `${fs * 0.3}px ${fs * 0.9}px`, background: 'rgba(0,0,0,0.35)', fontSize: fs, color: '#fff' }}
+      aria-label="いいね"
+    >
+      <span style={{ color: liked ? '#ff4d6d' : '#ffd0d8', filter: liked ? 'drop-shadow(0 0 6px #ff4d6d)' : undefined }}>
+        {liked ? '❤️' : '🤍'}
+      </span>
+      <span className="tabular-nums font-semibold">{count}</span>
+    </button>
+  );
+}
+
 function WishGraphic({
   wish,
   shapeId,
@@ -74,7 +172,7 @@ function WishGraphic({
   className?: string;
 }) {
   if (wish?.imageData) {
-    return <img src={wish.imageData} alt="" draggable={false} className={`${className ?? ''} object-contain select-none`} />;
+    return <WishPhoto src={wish.imageData} className={className} plain={shapeId === 'selfie-none'} />;
   }
   return <ChristmasShapeGraphic shapeId={shapeId} customIcons={customIcons} className={className} />;
 }
@@ -98,7 +196,9 @@ interface Drifter {
 
 function makeDrifter(key: string, shapeId: string, wish: Wish | null): Drifter {
   const r = rng(hashString(key));
-  return { key, shapeId, wish, scale: 0.85 + r() * 0.3 };
+  // Loved wishes (❤) grow a little, up to +40%.
+  const grow = 1 + Math.min(8, wish?.hearts ?? 0) * 0.05;
+  return { key, shapeId, wish, scale: (0.85 + r() * 0.3) * grow };
 }
 
 function wishMessageStyle(message: string, vmin: number): React.CSSProperties {
@@ -121,10 +221,19 @@ export function PublicStage({
   const [musicPlaying, setMusicPlaying] = useState(false);
   const userStoppedRef = useRef(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [milestone, setMilestone] = useState<{ n: number; key: number } | null>(null);
+  const [xmas, setXmas] = useState(false);
+  // Hearts given on this screen: wish id -> hearts it had when liked (so the count rises at once).
+  const [likedBase, setLikedBase] = useState<Record<string, number>>({});
+  const prevCountRef = useRef<number | null>(null);
   const [landedIds, setLandedIds] = useState<Set<string>>(new Set());
   const [iconScale, setIconScale] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem(SCALE_KEY));
-    return Number.isFinite(saved) && saved >= SCALE_MIN && saved <= SCALE_MAX ? saved : SCALE_DEFAULT;
+    return Number.isFinite(saved) && saved >= SCALE_MIN && saved <= SCALE_MAX
+      ? saved
+      : window.innerWidth < 520
+        ? SCALE_DEFAULT_MOBILE
+        : SCALE_DEFAULT;
   });
   const [scaleHint, setScaleHint] = useState(false);
   const [iconSpeed, setIconSpeed] = useState<number>(() => {
@@ -173,10 +282,16 @@ export function PublicStage({
   const show = (wish: Wish, burst: boolean) => {
     nonceRef.current += 1;
     lastShownRef.current = wish.id;
+    if (burst && !userStoppedRef.current) chime();
     setFeatured({
       wish,
       burst,
-      effect: EFFECTS[Math.floor(Math.random() * EFFECTS.length)],
+      effect:
+        burst && wish.entrance === 'fireworks'
+          ? 'fireworks'
+          : burst && wish.entrance === 'drop'
+            ? 'snow'
+            : EFFECTS[Math.floor(Math.random() * EFFECTS.length)],
       nonce: nonceRef.current,
     });
   };
@@ -294,6 +409,28 @@ export function PublicStage({
     }
     setTick((t) => t + 1);
   }, [wishes, wishesLoading]);
+
+  // Milestones: a firework show when the wish count crosses 10, 25, 50, 100...
+  useEffect(() => {
+    if (wishesLoading) return;
+    const n = wishes.length;
+    const prev = prevCountRef.current;
+    prevCountRef.current = n;
+    if (prev === null || n <= prev) return;
+    const hit = MILESTONES.filter((m) => prev < m && n >= m).pop();
+    if (hit) setMilestone({ n: hit, key: Date.now() });
+  }, [wishes.length, wishesLoading]);
+  useEffect(() => {
+    if (!milestone) return;
+    const t = window.setTimeout(() => setMilestone(null), 7000);
+    return () => window.clearTimeout(t);
+  }, [milestone]);
+  useEffect(() => {
+    if (!xmas) return;
+    if (!userStoppedRef.current) jingle();
+    const t = window.setTimeout(() => setXmas(false), 20000);
+    return () => window.clearTimeout(t);
+  }, [xmas]);
 
   // Spotlight scheduler: show a wish, hide it, wait, repeat. New wishes jump the queue.
   useEffect(() => {
@@ -415,7 +552,10 @@ export function PublicStage({
 
   // Sticker size: the more stickers, the smaller, and never so big that the discs jam the screen.
   const stickerSize = Math.min(
-    Math.min(170, Math.max(12, Math.sqrt((width * height) / (drifters.length * 3.4)))) * iconScale,
+    Math.min(
+      Math.min(170, Math.max(12, Math.sqrt((width * height) / (drifters.length * 3.4)))) * iconScale,
+      compact ? vmin * 0.3 * iconScale : Infinity,
+    ),
     Math.sqrt((1.19 * width * height) / drifters.length),
   );
 
@@ -426,13 +566,18 @@ export function PublicStage({
 
   // The physics only cares about which stickers exist, not about their wish text / image, so a
   // re-delivered snapshot (e.g. the server timestamp arriving) must not rebuild the scene.
-  const driftSig = drifters.map((d) => d.key).join('|');
+  const driftSig = drifters.map((d) => `${d.key}:${d.scale.toFixed(2)}`).join('|');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const physDrifters = useMemo(() => drifters, [driftSig]);
 
   const driftRefs = useRef<Array<HTMLDivElement | null>>([]);
   const wallRef = useRef<HTMLDivElement | null>(null);
-  const physicsStartedRef = useRef(false);
+  const simRef = useRef<{ map: Map<string, number[]>; w: number; h: number; mul: number }>({
+    map: new Map(),
+    w: 0,
+    h: 0,
+    mul: 0,
+  });
 
   // Rigid-body physics: stickers are discs that bounce off the frame, the QR card and each other.
   // The simulation uses a fixed time step counted from a shared wall-clock block, so screens of the
@@ -441,7 +586,7 @@ export function PublicStage({
     const n = physDrifters.length;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const frozen = settings.orbitSpeed === 'paused' || reduce;
-    const speedMul = (settings.orbitSpeed === 'gentle' ? 1.8 : 1) * iconSpeed;
+    const speedMul = (settings.orbitSpeed === 'gentle' ? 1.8 : 1) * iconSpeed * (compact ? 0.5 : 1);
     const top = lightsH * 0.55;
     const sizes = physDrifters.map((d) => stickerSize * d.scale);
     const R = sizes.map((sz) => sz * 0.42);
@@ -461,7 +606,6 @@ export function PublicStage({
     const vy = new Float64Array(n);
     const rot = new Float64Array(n);
     const w = new Float64Array(n);
-    const w0 = new Float64Array(n);
     const px = new Float64Array(n);
     const py = new Float64Array(n);
     const pr = new Float64Array(n);
@@ -483,9 +627,7 @@ export function PublicStage({
     const chain = new Int32Array(n);
 
     const DT = 1 / 60;
-    const BLOCK = 60000;
-    let blockStart = 0;
-    let done = 0;
+    let acc = 0;
 
     const collide = (i: number, j: number) => {
       const dx = x[j] - x[i];
@@ -590,18 +732,34 @@ export function PublicStage({
       }
     };
 
-    const init = (block: number) => {
-      blockStart = block * BLOCK;
-      const rand = rng(hashString(`${block}|${width}x${height}|${n}`));
+    // The simulation runs continuously: state lives in simRef, so adding/removing a sticker or resizing
+    // never rebuilds the scene — existing stickers simply keep moving from where they are.
+    const store = simRef.current;
+    const setup = () => {
+      const sx = store.w ? width / store.w : 1;
+      const sy = store.h ? height / store.h : 1;
+      const mulRatio = store.mul ? speedMul / store.mul : 1;
+      const placed = new Uint8Array(n);
       for (let i = 0; i < n; i++) {
-        const r = rng(hashString(`${block}|${physDrifters[i].key}`));
+        const st = store.map.get(physDrifters[i].key);
+        if (!st) continue;
+        x[i] = Math.min(Math.max(R[i], st[0] * sx), Math.max(R[i], width - R[i]));
+        y[i] = Math.min(Math.max(top + R[i], st[1] * sy), Math.max(top + R[i], height - R[i]));
+        vx[i] = st[2] * mulRatio;
+        vy[i] = st[3] * mulRatio;
+        rot[i] = st[4];
+        w[i] = st[5];
+        placed[i] = 1;
+      }
+      for (let i = 0; i < n; i++) {
+        if (placed[i]) continue;
         let tries = 0;
         for (;;) {
-          x[i] = R[i] + rand() * Math.max(1, width - 2 * R[i]);
-          y[i] = top + R[i] + rand() * Math.max(1, height - top - 2 * R[i]);
+          x[i] = R[i] + Math.random() * Math.max(1, width - 2 * R[i]);
+          y[i] = top + R[i] + Math.random() * Math.max(1, height - top - 2 * R[i]);
           let ok = true;
-          for (let j = 0; j < i && ok; j++) {
-            if (Math.hypot(x[i] - x[j], y[i] - y[j]) < (R[i] + R[j]) * 1.05) ok = false;
+          for (let j = 0; j < n && ok; j++) {
+            if (placed[j] && Math.hypot(x[i] - x[j], y[i] - y[j]) < (R[i] + R[j]) * 1.05) ok = false;
           }
           if (ok && box) {
             const cx = Math.min(Math.max(x[i], box.x0), box.x1);
@@ -610,26 +768,20 @@ export function PublicStage({
           }
           if (ok || ++tries > 60) break;
         }
-        const ang = r() * Math.PI * 2;
-        const spd = (vmin * 0.022 + r() * vmin * 0.026) * speedMul;
+        const ang = Math.random() * Math.PI * 2;
+        const spd = (vmin * 0.022 + Math.random() * vmin * 0.026) * speedMul;
         vx[i] = Math.cos(ang) * spd;
         vy[i] = Math.sin(ang) * spd;
-        rot[i] = (r() - 0.5) * 24;
-        w0[i] = 0;
-        w[i] = (r() - 0.5) * 14;
+        rot[i] = (Math.random() - 0.5) * 24;
+        w[i] = (Math.random() - 0.5) * 14;
+        placed[i] = 1;
+      }
+      for (let i = 0; i < n; i++) {
         px[i] = x[i];
         py[i] = y[i];
         pr[i] = rot[i];
       }
-      done = 0;
       syncActive();
-      if (!frozen) {
-        const target = Math.floor((Date.now() - blockStart) / 1000 / DT);
-        while (done < target) {
-          step();
-          done++;
-        }
-      }
     };
 
     // While a new wish is in the spotlight the icons are shoved out of its rectangle (mostly sideways).
@@ -714,28 +866,22 @@ export function PublicStage({
       draw(1);
     };
 
-    const wall = wallRef.current;
-    const fadeThenInit = (block: number) => {
-      if (wall) wall.style.opacity = '0';
-      init(block);
-      draw(1);
-      window.setTimeout(() => {
-        if (wall) wall.style.opacity = '1';
-      }, 60);
+    setup();
+    draw(1);
+    const save = () => {
+      store.map = new Map();
+      for (let i = 0; i < n; i++) {
+        store.map.set(physDrifters[i].key, [x[i], y[i], vx[i], vy[i], rot[i], w[i]]);
+      }
+      store.w = width;
+      store.h = height;
+      store.mul = speedMul;
     };
-
-    if (physicsStartedRef.current) fadeThenInit(Math.floor(Date.now() / BLOCK));
-    else {
-      init(Math.floor(Date.now() / BLOCK));
-      draw(1);
-      physicsStartedRef.current = true;
-    }
-    if (frozen) return;
+    if (frozen) return save;
 
     let raf = 0;
     let lastFrame = performance.now();
     const frame = () => {
-      const now = Date.now();
       const perf = performance.now();
       const frameDt = Math.min(0.1, (perf - lastFrame) / 1000);
       lastFrame = perf;
@@ -743,22 +889,24 @@ export function PublicStage({
       const rect = pushRectRef.current;
       if (rect) lastRect = rect;
       pushCur += ((rect ? 1 : 0) - pushCur) * (1 - Math.exp(-frameDt * (rect ? 5 : 3.2)));
-      if (now - blockStart >= BLOCK) {
-        fadeThenInit(Math.floor(now / BLOCK));
-      }
-      const elapsed = (now - blockStart) / 1000 / DT;
-      const target = Math.floor(elapsed);
-      let guard = 0;
-      while (done < target && guard++ < 2000) {
+      // Fixed steps from accumulated frame time; a long stall (hidden tab) just resumes, no jump.
+      acc += frameDt;
+      let steps = 0;
+      while (acc >= DT && steps < 4) {
         step();
-        done++;
+        acc -= DT;
+        steps++;
       }
-      draw(Math.min(1, Math.max(0, elapsed - done)));
+      if (acc >= DT) acc = 0;
+      draw(acc / DT);
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, [physDrifters, stickerSize, width, height, lightsH, vmin, qrSize, settings.orbitSpeed, settings.showQrCode, iconSpeed]);
+    return () => {
+      cancelAnimationFrame(raf);
+      save();
+    };
+  }, [physDrifters, stickerSize, width, height, lightsH, vmin, qrSize, settings.orbitSpeed, settings.showQrCode, iconSpeed, compact]);
 
   const landscape = width / height > 1.15;
   const featuredStickerH = landscape
@@ -805,7 +953,7 @@ export function PublicStage({
         width={width}
         className="bottom-0"
       />
-      <Snowflakes intensity={settings.snowIntensity} width={width} />
+      <Snowflakes intensity={settings.snowIntensity} width={width} extra={Math.min(40, Math.floor(wishes.length / 2))} />
 
       {/* Sticker wall */}
       <div ref={wallRef} className="absolute inset-0" style={{ transition: 'opacity 300ms' }}>
@@ -828,13 +976,25 @@ export function PublicStage({
               }}
             >
               <div
-                className={wish ? 'relative w-full h-full cursor-pointer' : 'relative w-full h-full'}
-                onClick={wish ? () => show(wish, false) : undefined}
+                className="relative w-full h-full cursor-pointer"
+                onClick={(e) => {
+                  e.currentTarget.animate(
+                    [
+                      { transform: 'scale(1) rotate(0deg)' },
+                      { transform: 'scale(1.4) rotate(-16deg)', offset: 0.28 },
+                      { transform: 'scale(0.9) rotate(190deg)', offset: 0.65 },
+                      { transform: 'scale(1) rotate(360deg)' },
+                    ],
+                    { duration: 750, easing: 'ease-out' },
+                  );
+                  if (!userStoppedRef.current) ting();
+                  if (wish) show(wish, false);
+                }}
                 style={{
                   animation: wish && landedIds.has(wish.id) ? 'stage-pop 900ms ease-out both' : undefined,
                 }}
               >
-                {wish && !wish.imageData && (
+                {wish && (
                   <div
                     className="absolute pointer-events-none"
                     style={{
@@ -864,6 +1024,50 @@ export function PublicStage({
         className="top-0"
         style={{ animation: 'stage-twinkle 3.2s ease-in-out infinite' }}
       />
+
+      <ChristmasCountdown top={lightsH * 0.62} compact={compact} onChristmas={() => setXmas(true)} />
+
+      {milestone && (
+        <div key={milestone.key} className="absolute inset-0 z-[25] overflow-hidden pointer-events-none">
+          <CelebrationCanvas effect="fireworks" />
+          <div className="absolute inset-x-0 flex justify-center" style={{ top: '30%' }}>
+            <div
+              className="px-8 py-4 rounded-3xl text-center font-bold"
+              style={{
+                background: 'rgba(20,40,16,0.7)',
+                color: '#ffe27a',
+                fontSize: Math.max(20, vmin * 0.055),
+                animation: 'stage-text-in 700ms ease-out both',
+                boxShadow: '0 10px 40px rgba(0,0,0,0.35)',
+              }}
+            >
+              🎉 {milestone.n}件のメッセージが届きました! 🎉
+            </div>
+          </div>
+        </div>
+      )}
+
+      {xmas && (
+        <div className="absolute inset-0 z-[35] overflow-hidden pointer-events-none">
+          <div className="absolute inset-0" style={{ background: 'radial-gradient(ellipse at 50% 45%, rgba(20,40,16,0.6) 0%, rgba(20,40,16,0) 75%)' }} />
+          <CelebrationCanvas effect="both" />
+          <div className="absolute inset-x-0 flex justify-center" style={{ top: '34%' }}>
+            <div
+              className="stage-script text-center"
+              style={{
+                color: '#fff',
+                fontSize: Math.max(44, vmin * 0.16),
+                lineHeight: 1.1,
+                textShadow: '0 0 30px rgba(255,226,122,0.9), 0 4px 18px rgba(0,0,0,0.5)',
+                animation: 'stage-text-in 1100ms ease-out both',
+              }}
+            >
+              メリークリスマス!
+              <div style={{ fontSize: '0.4em' }}>🎄 Merry Christmas 🎅</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* QR code: bottom centre */}
       {settings.showQrCode && (
@@ -903,13 +1107,20 @@ export function PublicStage({
               <motion.div
                 className="flex flex-col items-center"
                 style={{ width: burstCardW }}
-                initial={{ scale: 0.05, y: 60, opacity: 0 }}
-                animate={{ scale: 1, y: 0, opacity: 1 }}
+                initial={
+                  featured.wish.entrance === 'drop'
+                    ? { scale: 1, y: -(burstCy + burstTotalH), rotate: -6, opacity: 1 }
+                    : { scale: 0.05, y: 60, opacity: 0 }
+                }
+                animate={{ scale: 1, y: 0, rotate: 0, opacity: 1 }}
                 exit={{ scale: 0.6, opacity: 0, transition: { duration: 0.35 } }}
-                transition={{ type: 'spring', stiffness: 120, damping: 11, mass: 0.9 }}
+                transition={
+                  featured.wish.entrance === 'drop'
+                    ? { type: 'spring', stiffness: 70, damping: 9, mass: 1.2 }
+                    : { type: 'spring', stiffness: 120, damping: 11, mass: 0.9 }
+                }
               >
                 <div className="relative shrink-0" style={{ height: burstStickerH, width: burstStickerH }}>
-                  {!featured.wish.imageData && (
                   <div
                     className="absolute pointer-events-none"
                     style={{
@@ -918,7 +1129,6 @@ export function PublicStage({
                         'radial-gradient(circle, rgba(255,236,170,0.65) 0%, rgba(255,236,170,0.25) 45%, rgba(255,236,170,0) 70%)',
                     }}
                   />
-                  )}
                   <div
                     className="relative w-full h-full"
                     style={
@@ -942,12 +1152,12 @@ export function PublicStage({
                 >
                   {featured.wish.authorName}
                 </div>
-                <div
+                <FramedCard
+                  frame={featured.wish.frame}
+                  radius={Math.max(22, vmin * 0.05)}
+                  cornerSize={Math.max(22, vmin * 0.045)}
                   className="flex w-full items-center justify-center text-center text-white break-words"
                   style={{
-                    border: '3px solid #fff',
-                    borderRadius: Math.max(22, vmin * 0.05),
-                    background: '#26421f',
                     padding: burstPad,
                     minHeight: Math.max(86, vmin * 0.16),
                     boxShadow: '0 10px 40px rgba(0,0,0,0.35)',
@@ -956,7 +1166,7 @@ export function PublicStage({
                   <p className={featured.wish.message.length > 100 ? '' : 'stage-script'} style={burstMsgStyle}>
                     {featured.wish.message}
                   </p>
-                </div>
+                </FramedCard>
               </motion.div>
             </div>
           </motion.div>
@@ -1009,12 +1219,12 @@ export function PublicStage({
                 >
                   {featured.wish.authorName}
                 </div>
-                <div
+                <FramedCard
+                  frame={featured.wish.frame}
+                  radius={Math.max(22, vmin * 0.05)}
+                  cornerSize={Math.max(22, vmin * 0.045)}
                   className="flex items-center justify-center text-center text-white break-words"
                   style={{
-                    border: '3px solid #fff',
-                    borderRadius: Math.max(22, vmin * 0.05),
-                    background: '#26421f',
                     padding: Math.max(16, vmin * 0.04),
                     minHeight: Math.max(110, vmin * 0.22),
                   }}
@@ -1025,7 +1235,22 @@ export function PublicStage({
                   >
                     {featured.wish.message}
                   </p>
-                </div>
+                </FramedCard>
+                <HeartButton
+                  wish={featured.wish}
+                  vmin={vmin}
+                  likedBase={likedBase}
+                  onLike={(w) => {
+                    if (likedBase[w.id] !== undefined) return;
+                    setLikedBase((m) => ({ ...m, [w.id]: w.hearts ?? 0 }));
+                    try {
+                      window.localStorage.setItem(`noel-liked-${w.id}`, '1');
+                    } catch {
+                      /* private mode */
+                    }
+                    void addWishHeart(w.id);
+                  }}
+                />
               </div>
             </motion.div>
           </motion.div>

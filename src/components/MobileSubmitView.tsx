@@ -1,5 +1,6 @@
+import { Confetti } from './Confetti';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Eraser, Paintbrush, Send, Undo2 } from 'lucide-react';
+import { ArrowLeft, Check, Download, CheckCircle2, ChevronLeft, ChevronRight, Eraser, Paintbrush, Send, Undo2 } from 'lucide-react';
 import { submitGuestWish } from '../hooks/useEventData';
 import {
   buildAllShapeOptions,
@@ -10,6 +11,9 @@ import {
 import { VALIDATION_LIMITS, type CustomIcon, type ShapeOption, type StageSettings } from '../types/christmas';
 import { MirrorStrip, Snowflakes } from './StageBackdrop';
 import { SelfieStudio, type SelfieResult } from './SelfieStudio';
+import { FramedCard } from './FramedCard';
+import { makeKeepsake } from '../lib/keepsake';
+import { ENTRANCES, FRAMES, type Entrance, type FrameId } from '../lib/wishStyle';
 
 interface MobileSubmitViewProps {
   settings: StageSettings;
@@ -292,9 +296,11 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
     return () => window.clearInterval(t);
   }, [submitting]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [entrance, setEntrance] = useState<Entrance>('zoom');
+  const [frame, setFrame] = useState<FrameId>('none');
   const [mode, setMode] = useState<'sticker' | 'selfie'>('sticker');
   const [selfie, setSelfie] = useState<SelfieResult | null>(null);
-  const [done, setDone] = useState<{ shape: ShapeOption; preview: string | null; name: string; message: string } | null>(
+  const [done, setDone] = useState<{ shape: ShapeOption; preview: string | null; name: string; message: string; frame: FrameId } | null>(
     null,
   );
 
@@ -363,6 +369,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
           shapeLabel,
           accentColor,
           imageData: selfie.image,
+          entrance,
+          frame,
         }));
         setSendStep(2);
         await new Promise((r) => window.setTimeout(r, 500));
@@ -371,6 +379,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
           preview: selfie.image,
           name: trimmedName,
           message: trimmedMsg,
+          frame,
         });
         setMessage('');
       } catch (err) {
@@ -412,6 +421,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
         shapeId: activeShape.id,
         shapeLabel: activeShape.label,
         accentColor: activeShape.accentColor,
+        entrance,
+        frame,
       };
       setSendStep(1);
       try {
@@ -429,7 +440,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
       await new Promise((r) => window.setTimeout(r, 500));
       strokesRef.current[activeShape.id] = [];
       bump();
-      setDone({ shape: activeShape, preview, name: trimmedName, message: trimmedMsg });
+      setDone({ shape: activeShape, preview, name: trimmedName, message: trimmedMsg, frame });
       setMessage('');
     } catch (err) {
       const raw = err instanceof Error ? err.message : '';
@@ -441,6 +452,35 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const saveKeepsake = async (d: NonNullable<typeof done>) => {
+    const blob = await makeKeepsake({
+      shapeId: d.shape.id,
+      preview: d.preview,
+      name: d.name,
+      message: d.message,
+      frame: d.frame,
+      title: settings.eventTitle,
+    });
+    if (!blob) return;
+    const file = new File([blob], 'merry-christmas.png', { type: 'image/png' });
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: settings.eventTitle });
+        return;
+      }
+    } catch {
+      return; // the guest closed the share sheet
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'merry-christmas.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
   const cardStyle: React.CSSProperties = {
@@ -486,17 +526,33 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                 <ChristmasShapeGraphic shapeId={done.shape.id} customIcons={customIcons} className="relative w-full h-full" />
               )}
             </div>
+            <Confetti />
             <div className="inline-flex items-center gap-2 text-lg font-semibold">
               <CheckCircle2 className="w-5 h-5 text-amber-300" />
               <span>送信しました!</span>
             </div>
+            <div
+              className="px-5 py-2 rounded-full text-base font-bold"
+              style={{ background: 'rgba(255,210,74,0.18)', color: '#ffe27a', animation: 'stage-twinkle 1.4s ease-in-out infinite' }}
+            >
+              🎉 大画面を見てね! 🎉
+            </div>
             <p className="text-sm text-white/85 max-w-xs leading-relaxed">
               あなたのメッセージはイベント会場の大画面に表示されます。画面をご覧ください。
             </p>
-            <div className="w-full px-5 py-4" style={cardStyle}>
+            <FramedCard frame={done.frame} radius={26} cornerSize={24} className="w-full px-5 py-4">
               <div className="text-xs uppercase tracking-[0.14em] text-white/80 mb-1.5 text-right">{done.name}</div>
               <p className="text-base leading-relaxed break-words">{done.message}</p>
-            </div>
+            </FramedCard>
+            <button
+              type="button"
+              onClick={() => void saveKeepsake(done)}
+              className="min-h-[48px] w-full rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform"
+              style={{ background: 'rgba(255,255,255,0.16)', border: '1px solid rgba(255,255,255,0.45)' }}
+            >
+              <Download className="w-4 h-4" />
+              思い出の画像を保存
+            </button>
             <button
               type="button"
               onClick={() => setDone(null)}
@@ -768,6 +824,55 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                   className="w-full rounded-xl px-3.5 py-2.5 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-300/70 resize-none placeholder:text-white/40"
                   style={fieldStyle}
                 />
+              </div>
+
+              <div>
+                <div className="text-xs font-medium text-white/85 mb-1.5">登場のしかた (大画面)</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {ENTRANCES.map((en) => (
+                    <button
+                      key={en.id}
+                      type="button"
+                      onClick={() => setEntrance(en.id)}
+                      aria-pressed={entrance === en.id}
+                      className="min-h-[44px] rounded-xl text-sm font-semibold cursor-pointer"
+                      style={
+                        entrance === en.id
+                          ? { background: '#F5C26B', color: '#26421f' }
+                          : { background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.3)' }
+                      }
+                    >
+                      {en.emoji} {en.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="text-xs font-medium text-white/85 mb-1.5">メッセージのフレーム</div>
+                <div className="grid grid-cols-4 gap-1.5 mb-3">
+                  {FRAMES.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFrame(f.id)}
+                      aria-pressed={frame === f.id}
+                      className="min-h-[44px] rounded-xl text-[11px] whitespace-nowrap font-semibold cursor-pointer"
+                      style={
+                        frame === f.id
+                          ? { background: '#F5C26B', color: '#26421f' }
+                          : { background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.3)' }
+                      }
+                    >
+                      {f.corner} {f.label}
+                    </button>
+                  ))}
+                </div>
+                <FramedCard frame={frame} radius={18} cornerSize={22} className="px-4 py-3 text-center">
+                  <p className="stage-script text-xl leading-snug break-words">
+                    {message.trim() || 'Merry Christmas!'}
+                  </p>
+                </FramedCard>
               </div>
 
               {errorMsg && (

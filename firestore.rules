@@ -49,11 +49,17 @@ service cloud.firestore {
         'shapeLabel',
         'accentColor',
         'imageData',
+        'entrance',
+        'frame',
+        'hearts',
         'status',
         'pinned',
         'createdAt',
         'updatedAt'
       ]) &&
+      (!('entrance' in data) || data.entrance in ['zoom', 'drop', 'fireworks']) &&
+      (!('frame' in data) || data.frame in ['none', 'candy', 'snow', 'star']) &&
+      (!('hearts' in data) || (data.hearts is int && data.hearts >= 0 && data.hearts <= 100000)) &&
       (!('imageData' in data) ||
         (data.imageData is string &&
           data.imageData.size() <= 300000 &&
@@ -198,6 +204,12 @@ service cloud.firestore {
           'accentColor',
           'updatedAt'
         ]);
+
+      // A viewer's heart: only `hearts` changes, and only by +1.
+      allow update: if isValidId(wishId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['hearts']) &&
+        incoming().hearts is int &&
+        incoming().hearts == (('hearts' in existing()) ? existing().hearts : 0) + 1;
 
       allow delete: if isValidId(wishId);
     }

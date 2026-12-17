@@ -1,10 +1,10 @@
 // Costumes for the selfie mode. Everything is drawn on a 400x400 canvas.
 //  - 'svg' costumes are drawn here: `back` is painted before the face (body, wings, antlers...) and
-//    `front` after it (hats, beards, scarves, bows...). The face fits the oval FACE.
+//    `front` after it (hats, beards, scarves, bows...). The face fits the circle FACE.
 //  - 'sticker' costumes reuse the photo-style stickers in /public/stickers: either the face goes on
 //    top of the sticker ("over", replacing the cartoon face) or behind it ("under", e.g. under a hat).
 
-export const FACE = { cx: 200, cy: 185, rx: 68, ry: 84 };
+export const FACE = { cx: 200, cy: 185, rx: 76, ry: 76 };
 const FACE_RATIO = FACE.ry / FACE.rx;
 
 interface BaseCostume {
@@ -41,7 +41,7 @@ const O3 = `stroke="${INK}" stroke-width="3.5" stroke-linejoin="round" stroke-li
 const lg = (id: string, c1: string, c2: string) =>
   `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>`;
 const defs = (...items: string[]) => `<defs>${items.join('')}</defs>`;
-const RING = `<ellipse cx="200" cy="185" rx="68" ry="84" fill="none" stroke="#fff" stroke-width="6"/>`;
+const RING = `<circle cx="200" cy="185" r="76" fill="none" stroke="#fff" stroke-width="6"/>`;
 const sparkle = (x: number, y: number, r: number, fill = '#fff') =>
   `<path d="M${x} ${y - r}Q${x + r * 0.18} ${y - r * 0.18} ${x + r} ${y}Q${x + r * 0.18} ${y + r * 0.18} ${x} ${y + r}Q${x - r * 0.18} ${y + r * 0.18} ${x - r} ${y}Q${x - r * 0.18} ${y - r * 0.18} ${x} ${y - r}Z" fill="${fill}"/>`;
 const star = (cx: number, cy: number, r: number) => {
@@ -203,8 +203,8 @@ export const COSTUMES: Costume[] = [
       `<circle cx="200" cy="322" r="12" fill="#e0383e" ${O3}/><circle cx="200" cy="356" r="12" fill="#2f9e4f" ${O3}/><circle cx="200" cy="388" r="11" fill="#3a7bd5" ${O3}/>` +
       `<path d="M150 296q50 30 100 0" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round"/>`,
     front:
-      `<ellipse cx="200" cy="185" rx="68" ry="84" fill="none" stroke="#fff" stroke-width="9" stroke-dasharray="1 15" stroke-linecap="round"/>` +
-      `<ellipse cx="200" cy="185" rx="75" ry="91" fill="none" stroke="#b56f33" stroke-width="4" opacity=".5"/>` +
+      `<circle cx="200" cy="185" r="76" fill="none" stroke="#fff" stroke-width="9" stroke-dasharray="1 15" stroke-linecap="round"/>` +
+      `<circle cx="200" cy="185" r="83" fill="none" stroke="#b56f33" stroke-width="4" opacity=".5"/>` +
       sparkle(88, 80, 13) +
       sparkle(318, 262, 11),
   },
@@ -333,8 +333,8 @@ export const COSTUMES: Costume[] = [
   { kind: 'sticker', id: 'st-star', label: 'サンタ帽の星', src: '/stickers/star.webp', layer: 'over', face: { cx: 200, cy: 282, rx: 62 } },
   { kind: 'sticker', id: 'st-gingerbread', label: 'ジンジャーマン', src: '/stickers/gingerbread.webp', layer: 'over', face: { cx: 193, cy: 92, rx: 42 } },
   { kind: 'sticker', id: 'st-gingerbread-hat', label: 'シルクハットのジンジャーマン', src: '/stickers/gingerbread-hat.webp', layer: 'over', face: { cx: 178, cy: 140, rx: 42 } },
-  { kind: 'sticker', id: 'st-santa-hat', label: 'サンタ帽をかぶる', src: '/stickers/santa-hat.webp', layer: 'under', art: { x: 76, y: 6, w: 250 }, face: { cx: 200, cy: 246, rx: 84 } },
-  { kind: 'sticker', id: 'st-beanie', label: 'ニット帽をかぶる', src: '/stickers/beanie.webp', layer: 'under', art: { x: 98, y: -14, w: 204 }, face: { cx: 200, cy: 268, rx: 82 } },
+  { kind: 'sticker', id: 'st-santa-hat', label: 'サンタ帽をかぶる', src: '/stickers/santa-hat.webp', layer: 'under', art: { x: 76, y: 6, w: 250 }, face: { cx: 200, cy: 236, rx: 84 } },
+  { kind: 'sticker', id: 'st-beanie', label: 'ニット帽をかぶる', src: '/stickers/beanie.webp', layer: 'under', art: { x: 98, y: -14, w: 204 }, face: { cx: 200, cy: 258, rx: 82 } },
   { kind: 'sticker', id: 'st-gift', label: 'プレゼントの中から', src: '/stickers/gift.webp', layer: 'under', art: { x: 66, y: 128, w: 268 }, face: { cx: 200, cy: 118, rx: 66 } },
   { kind: 'sticker', id: 'st-cocoa', label: 'ココアカップから', src: '/stickers/cocoa.webp', layer: 'under', art: { x: 52, y: 130, w: 296 }, face: { cx: 190, cy: 122, rx: 60 } },
 ];
@@ -361,11 +361,11 @@ function loadImage(key: string, src: string): Promise<HTMLImageElement> {
 }
 const loadSvg = (inner: string) => loadImage(`svg:${inner}`, svgUrl(inner));
 
-/** Face photo size: the oval's bounding box, so it drops straight into the costume's face hole. */
+/** Face photo size: the circle's bounding box, so it drops straight into the costume's face hole. */
 export const FACE_PX = { w: 272, h: Math.round(272 * FACE_RATIO) };
 
 /**
- * Cuts the guest's face out of a camera frame (or photo) with the on-screen oval guide.
+ * Cuts the guest's face out of a camera frame (or photo) with the on-screen circle guide.
  * `boxW` x `boxH` is the preview box the source is shown in with object-fit: cover; the oval is
  * centred horizontally at `oval.cy` (fraction of the height) with half-width `oval.rx` (fraction of the width).
  * Everything outside the oval is transparent.
@@ -460,7 +460,7 @@ export async function composeSelfie(face: HTMLCanvasElement, costume: Costume, p
     dx = (400 - dw) / 2;
     dy = (400 - dh) / 2;
   }
-  const rx = costume.face.rx;
+  const rx = costume.face.rx * 1.08;
   const ry = rx * FACE_RATIO;
   const drawFace = () => {
     ctx.drawImage(face, (costume.face.cx - rx) * k, (costume.face.cy - ry) * k, rx * 2 * k, ry * 2 * k);

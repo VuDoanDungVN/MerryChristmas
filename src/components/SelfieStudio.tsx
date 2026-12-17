@@ -213,7 +213,7 @@ export function SelfieStudio({ width, onChange }: SelfieStudioProps) {
 
   if (stage === 'camera') {
     const rx = boxW * OVAL.rx;
-    const ry = (rx * 84) / 68;
+    const ry = rx;
     const cx = boxW / 2;
     const cy = boxH * OVAL.cy;
     const mirror = !fileImg && facing === 'user';

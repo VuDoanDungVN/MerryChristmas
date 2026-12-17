@@ -149,3 +149,11 @@ wrangler.jsonc     cấu hình Cloudflare Workers
 - Các màn hình cùng kích thước và cùng danh sách lời chúc thấy cảnh sticker giống nhau, vì mô phỏng vật lý tính từ giờ hệ thống. Khi có lời chúc mới, đổi kích thước icon hoặc tốc độ, cảnh được dựng lại.
 - Dữ liệu cũ trong Firestore giữ nguyên ngôn ngữ lúc được gửi.
 - [firestore.rules.test.ts](firestore.rules.test.ts) còn viết theo quy tắc cũ (có quản trị viên), chưa cập nhật.
+
+
+## Hiệu ứng vui & tương tác (bổ sung)
+
+- Màn hình chính: tuyết dày dần theo số lời chúc; pháo hoa ở các mốc 10/25/50/100/150/200/300/400/500 lời chúc; chạm vào icon thì nảy + xoay + tiếng "ting"; thanh đếm ngược đến Giáng sinh (đúng 0 giờ ngày 25/12 có pháo hoa, tuyết, chữ "メリークリスマス!" và nhạc Jingle Bells; thử bằng `?countdown=20`); tiếng chuông riêng khi có lời chúc mới.
+- Người gửi chọn **kiểu xuất hiện** (ズーム / 空から / 花火) và **khung viền lời chúc** (なし / キャンディ / 雪 / 星). Sau khi gửi có confetti và nút **思い出の画像を保存** (xuất ảnh 1080×1350 hoặc mở chia sẻ).
+- Người xem bấm ❤ ở khung lời chúc đang hiển thị; lời chúc được nhiều tim sẽ to hơn (tối đa +40%).
+- Các trường mới của wish (`entrance`, `frame`, `hearts`) cần `firestore.rules` mới (đã cập nhật trong repo) — hãy publish lên Firebase Console. Chưa publish thì lời chúc vẫn gửi được nhưng mất kiểu/khung, và ❤ không được lưu.

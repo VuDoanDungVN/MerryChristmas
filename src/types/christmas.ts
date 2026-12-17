@@ -40,6 +40,12 @@ export interface Wish {
   accentColor: string;
   /** Optional transparent PNG/WebP (data URL): the sticker together with the guest's brush strokes. */
   imageData?: string;
+  /** How the wish appears on the main screen (sender's choice). */
+  entrance?: 'zoom' | 'drop' | 'fireworks';
+  /** Decorative border of the message card. */
+  frame?: 'none' | 'candy' | 'snow' | 'star';
+  /** Number of ❤ viewers gave this wish. */
+  hearts?: number;
   status: WishStatus;
   pinned: boolean;
   createdAt: Timestamp | null;

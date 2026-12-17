@@ -5,6 +5,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -15,6 +16,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { isEntrance, isFrame, type Entrance, type FrameId } from '../lib/wishStyle';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   DEFAULT_STAGE_SETTINGS,
@@ -126,6 +128,9 @@ export function useApprovedWishes(enabled = true) {
             shapeLabel: String(data.shapeLabel ?? ''),
             accentColor: String(data.accentColor ?? '#E8C57B'),
             imageData: typeof data.imageData === 'string' ? data.imageData : undefined,
+            entrance: isEntrance(data.entrance) ? data.entrance : undefined,
+            frame: isFrame(data.frame) ? data.frame : undefined,
+            hearts: typeof data.hearts === 'number' ? data.hearts : undefined,
             status: 'approved',
             pinned: Boolean(data.pinned),
             createdAt: data.createdAt ?? null,
@@ -177,6 +182,9 @@ export function useAllWishesForAdmin(enabled: boolean) {
             shapeLabel: String(data.shapeLabel ?? ''),
             accentColor: String(data.accentColor ?? '#E8C57B'),
             imageData: typeof data.imageData === 'string' ? data.imageData : undefined,
+            entrance: isEntrance(data.entrance) ? data.entrance : undefined,
+            frame: isFrame(data.frame) ? data.frame : undefined,
+            hearts: typeof data.hearts === 'number' ? data.hearts : undefined,
             status: (data.status as WishStatus) || 'pending',
             pinned: Boolean(data.pinned),
             createdAt: data.createdAt ?? null,
@@ -205,6 +213,8 @@ export async function submitGuestWish(input: {
   shapeLabel: string;
   accentColor: string;
   imageData?: string;
+  entrance?: Entrance;
+  frame?: FrameId;
 }): Promise<string> {
   const authorName = input.authorName.trim().slice(0, VALIDATION_LIMITS.AUTHOR_MAX);
   const message = input.message.trim().slice(0, VALIDATION_LIMITS.MESSAGE_MAX);
@@ -234,7 +244,7 @@ export async function submitGuestWish(input: {
       /^data:image\/(png|webp);base64,/.test(input.imageData)
         ? input.imageData
         : null;
-    const docRef = await addDoc(collection(db, path), {
+    const base = {
       authorName,
       message,
       shapeId,
@@ -245,10 +255,32 @@ export async function submitGuestWish(input: {
       pinned: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-    return docRef.id;
+    };
+    const extras = {
+      ...(input.entrance && input.entrance !== 'zoom' ? { entrance: input.entrance } : {}),
+      ...(input.frame && input.frame !== 'none' ? { frame: input.frame } : {}),
+    };
+    try {
+      const docRef = await addDoc(collection(db, path), { ...base, ...extras });
+      return docRef.id;
+    } catch (err) {
+      // Rules that predate the entrance / frame fields reject them: still deliver the wish itself.
+      if (Object.keys(extras).length === 0 || !/permission/i.test(String((err as Error)?.message))) throw err;
+      console.warn('Wish style rejected; publish the latest firestore.rules. Sending without it.');
+      const docRef = await addDoc(collection(db, path), base);
+      return docRef.id;
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+/** A viewer's ❤ for a wish (+1). Failures (e.g. rules not published yet) are ignored. */
+export async function addWishHeart(wishId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'wishes', wishId), { hearts: increment(1) });
+  } catch (error) {
+    console.warn('Could not save the heart', error);
   }
 }
 

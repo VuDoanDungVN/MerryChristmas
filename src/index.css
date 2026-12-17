@@ -51,6 +51,30 @@
   font-family: "Great Vibes", "Klee One", "Dancing Script", cursive;
 }
 
+@keyframes stage-sleigh {
+  from { transform: translate3d(var(--from), 0, 0); }
+  to { transform: translate3d(var(--to), 0, 0); }
+}
+@keyframes stage-bob {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-14px) rotate(1.5deg); }
+}
+@keyframes stage-drop {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0; }
+  8% { opacity: 1; }
+  100% { transform: translate3d(var(--back, -80px), 70vh, 0) rotate(160deg); opacity: 0; }
+}
+@keyframes stage-bulb-in {
+  0% { transform: scale(0); opacity: 0; }
+  60% { transform: scale(2.2); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes stage-text-in {
+  0% { transform: scale(0.3); opacity: 0; }
+  70% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
