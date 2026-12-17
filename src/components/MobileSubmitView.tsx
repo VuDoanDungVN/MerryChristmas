@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Eraser, Paintbrush, Send, Undo2 } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, ChevronLeft, ChevronRight, Eraser, Paintbrush, Send, Undo2 } from 'lucide-react';
 import { submitGuestWish } from '../hooks/useEventData';
 import {
   buildAllShapeOptions,
@@ -9,6 +9,7 @@ import {
 } from '../lib/christmasIcons';
 import { VALIDATION_LIMITS, type CustomIcon, type ShapeOption, type StageSettings } from '../types/christmas';
 import { MirrorStrip, Snowflakes } from './StageBackdrop';
+import { SelfieStudio, type SelfieResult } from './SelfieStudio';
 
 interface MobileSubmitViewProps {
   settings: StageSettings;
@@ -57,6 +58,70 @@ function paintStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, size: number
   ctx.lineTo(last[0] * size, last[1] * size);
   ctx.stroke();
   ctx.shadowColor = 'transparent';
+}
+
+const SEND_STEPS = ['画像を準備しています', 'サーバーへ送信しています', '送信が完了しました'];
+const SEND_TIMEOUT_MS = 45000;
+
+function withTimeout<T>(p: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = window.setTimeout(
+      () => reject(new Error('通信に時間がかかっています。送信は完了している可能性があるので、大画面を確認してから、必要ならもう一度お試しください。')),
+      SEND_TIMEOUT_MS,
+    );
+    p.then(
+      (v) => {
+        window.clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        window.clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
+
+function SendingOverlay({ step, elapsed }: { step: number; elapsed: number }) {
+  const percent = step >= 2 ? 100 : step === 1 ? 62 : 22;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center px-6"
+      style={{ background: 'rgba(24,44,20,0.82)', backdropFilter: 'blur(3px)' }}
+      role="status"
+      aria-live="polite"
+    >
+      <div className="w-full max-w-xs rounded-3xl p-6 text-center" style={{ background: '#26421f', border: '3px solid #fff' }}>
+        <div
+          className="mx-auto mb-4 w-12 h-12 rounded-full border-4 border-white/25 border-t-amber-300"
+          style={{ animation: step >= 2 ? undefined : 'spin 0.9s linear infinite' }}
+        />
+        <div className="text-base font-semibold mb-1">{step >= 2 ? '送信完了!' : '送信中…'}</div>
+        <div className="h-2.5 rounded-full bg-white/15 overflow-hidden mb-3">
+          <div
+            className="h-full rounded-full"
+            style={{ width: `${percent}%`, background: '#F5C26B', transition: 'width 600ms ease-out' }}
+          />
+        </div>
+        <ol className="text-left text-sm space-y-1.5 mb-3">
+          {SEND_STEPS.map((label, i) => (
+            <li key={label} className="flex items-center gap-2" style={{ opacity: i <= step ? 1 : 0.4 }}>
+              <span
+                className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] shrink-0"
+                style={{ background: i < step || step >= 2 ? '#F5C26B' : 'rgba(255,255,255,0.2)', color: '#26421f' }}
+              >
+                {i < step || step >= 2 ? <Check className="w-3.5 h-3.5" /> : i + 1}
+              </span>
+              {label}
+            </li>
+          ))}
+        </ol>
+        <div className="text-xs text-white/70 tabular-nums">
+          経過 {elapsed} 秒{elapsed >= 8 && step < 2 ? ' ・ 通信が混み合っています。このまま閉じずにお待ちください。' : ''}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function useViewport() {
@@ -216,7 +281,19 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
   const [authorName, setAuthorName] = useState('');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [sendStep, setSendStep] = useState(0);
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    if (!submitting) return;
+    setElapsed(0);
+    const start = Date.now();
+    const t = window.setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 500);
+    return () => window.clearInterval(t);
+  }, [submitting]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [mode, setMode] = useState<'sticker' | 'selfie'>('sticker');
+  const [selfie, setSelfie] = useState<SelfieResult | null>(null);
   const [done, setDone] = useState<{ shape: ShapeOption; preview: string | null; name: string; message: string } | null>(
     null,
   );
@@ -265,11 +342,56 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
       setErrorMsg('メッセージは2文字以上入力してください。');
       return;
     }
+    if (mode === 'selfie') {
+      if (!selfie) {
+        setErrorMsg('顔写真を撮影して、衣装を選んでください。');
+        return;
+      }
+      if (selfie.image.length > VALIDATION_LIMITS.WISH_IMAGE_MAX - 2000) {
+        setErrorMsg('画像が大きすぎます。撮り直してください。');
+        return;
+      }
+      setSendStep(1);
+      setSubmitting(true);
+      try {
+        const accentColor = '#E5493B';
+        const shapeLabel = `自撮り・${selfie.label}`;
+        await withTimeout(submitGuestWish({
+          authorName: trimmedName,
+          message: trimmedMsg,
+          shapeId: `selfie-${selfie.costumeId}`,
+          shapeLabel,
+          accentColor,
+          imageData: selfie.image,
+        }));
+        setSendStep(2);
+        await new Promise((r) => window.setTimeout(r, 500));
+        setDone({
+          shape: { id: `selfie-${selfie.costumeId}`, label: shapeLabel, accentColor, source: 'builtin', active: true },
+          preview: selfie.image,
+          name: trimmedName,
+          message: trimmedMsg,
+        });
+        setMessage('');
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : '';
+        setErrorMsg(
+          raw && !raw.includes('Missing or insufficient permissions') && !raw.startsWith('{')
+            ? raw
+            : '送信できませんでした。しばらくしてからもう一度お試しください。',
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!activeShape) {
       setErrorMsg('クリスマスのアイコンを選んでください。');
       return;
     }
 
+    setSendStep(0);
     setSubmitting(true);
     try {
       const drawn = strokesFor(activeShape.id).filter((s) => s.pts.length > 0);
@@ -291,17 +413,20 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
         shapeLabel: activeShape.label,
         accentColor: activeShape.accentColor,
       };
+      setSendStep(1);
       try {
-        await submitGuestWish({ ...base, imageData });
+        await withTimeout(submitGuestWish({ ...base, imageData }));
       } catch (err) {
         // Firestore rules that predate the drawing feature reject the extra `imageData` field.
         // Still deliver the wish (with the plain sticker) rather than losing the guest's message.
         if (!imageData) throw err;
         console.warn('Wish with drawing rejected; publish the latest firestore.rules. Sending without the drawing.');
         preview = null;
-        await submitGuestWish(base);
+        await withTimeout(submitGuestWish(base));
       }
 
+      setSendStep(2);
+      await new Promise((r) => window.setTimeout(r, 500));
       strokesRef.current[activeShape.id] = [];
       bump();
       setDone({ shape: activeShape, preview, name: trimmedName, message: trimmedMsg });
@@ -334,6 +459,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
       className="relative min-h-dvh w-full overflow-x-hidden text-white"
       style={{ background: `radial-gradient(ellipse at 50% 30%, #4a6e3e 0%, ${BG} 55%, #36552e 100%)` }}
     >
+      {submitting && <SendingOverlay step={sendStep} elapsed={elapsed} />}
       <MirrorStrip src="/stage/trees.png" height={190} ratio={1080 / 590} width={vw} className="bottom-0 opacity-90" />
       <Snowflakes intensity="gentle" width={vw} />
       <MirrorStrip src="/stage/lights.png" height={lightsH} ratio={1080 / 175} width={vw} className="top-0" />
@@ -388,6 +514,34 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
               <p className="text-xs text-white/80 mt-0.5">{settings.eventTitle}</p>
             </header>
 
+            <div role="tablist" className="grid grid-cols-2 gap-1 p-1 rounded-full bg-black/25">
+              {([
+                ['sticker', 'スタンプで作る'],
+                ['selfie', '自撮りで作る'],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={mode === key}
+                  onClick={() => {
+                    setMode(key);
+                    setSelfie(null);
+                  }}
+                  className="min-h-[40px] rounded-full text-sm font-semibold cursor-pointer transition-colors"
+                  style={
+                    mode === key
+                      ? { background: '#F5C26B', color: '#26421f' }
+                      : { background: 'transparent', color: 'rgba(255,255,255,0.85)' }
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {mode === 'sticker' ? (
+              <>
             {/* Sticker carousel: swipe to choose, one sticker at a time */}
             <section aria-label="アイコン" className="relative">
               {shapeOptions.length === 0 ? (
@@ -564,7 +718,13 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
               )}
             </section>
 
+              </>
+            ) : (
+              <SelfieStudio width={Math.min(vw - 32, 340)} onChange={setSelfie} />
+            )}
+
             {/* Message */}
+            {(mode === 'sticker' || selfie) && (
             <section className="px-4 py-4 flex flex-col gap-3" style={cardStyle}>
               <div>
                 <div className="flex items-center justify-between mb-1">
@@ -618,7 +778,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
 
               <button
                 type="submit"
-                disabled={submitting || !activeShape}
+                disabled={submitting || (mode === 'sticker' ? !activeShape : !selfie)}
                 className="w-full min-h-[50px] rounded-full px-5 py-3 text-sm font-semibold flex items-center justify-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                 style={{ background: '#F5C26B', color: '#26421f' }}
               >
@@ -626,6 +786,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                 <span>{submitting ? '送信中…' : '送信'}</span>
               </button>
             </section>
+            )}
           </form>
         )}
       </main>

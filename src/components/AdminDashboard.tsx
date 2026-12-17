@@ -517,11 +517,15 @@ export function AdminDashboard({
                             className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
                             style={{ backgroundColor: `${wish.accentColor}20` }}
                           >
-                            <ChristmasShapeGraphic
-                              shapeId={wish.shapeId}
-                              customIcons={customIcons}
-                              className="w-8 h-8"
-                            />
+                            {wish.imageData ? (
+                              <img src={wish.imageData} alt="" className="w-9 h-9 object-contain" draggable={false} />
+                            ) : (
+                              <ChristmasShapeGraphic
+                                shapeId={wish.shapeId}
+                                customIcons={customIcons}
+                                className="w-8 h-8"
+                              />
+                            )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">

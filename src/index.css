@@ -50,3 +50,7 @@
 .stage-script {
   font-family: "Great Vibes", "Klee One", "Dancing Script", cursive;
 }
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}

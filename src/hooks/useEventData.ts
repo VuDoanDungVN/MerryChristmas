@@ -176,6 +176,7 @@ export function useAllWishesForAdmin(enabled: boolean) {
             shapeId: String(data.shapeId ?? 'christmas-tree'),
             shapeLabel: String(data.shapeLabel ?? ''),
             accentColor: String(data.accentColor ?? '#E8C57B'),
+            imageData: typeof data.imageData === 'string' ? data.imageData : undefined,
             status: (data.status as WishStatus) || 'pending',
             pinned: Boolean(data.pinned),
             createdAt: data.createdAt ?? null,

@@ -51,6 +51,7 @@ Không có đăng nhập và không có bước duyệt: lời chúc gửi lên 
 
 - Dạng slide: mỗi lúc chỉ hiện một sticker lớn, vuốt trái/phải (hoặc bấm mũi tên) để chọn trong 21 hình có sẵn và các biểu tượng tùy chỉnh.
 - **Brush (ブラシ):** vẽ trực tiếp lên sticker, có 8 màu và bảng chọn màu tự do, 3 độ dày, hoàn tác và xóa hết. Không vẽ cũng được. Khi bật Brush thì không vuốt được (để khỏi nhầm với nét vẽ), hãy dùng mũi tên hoặc tắt Brush.
+- **Tự chụp ảnh (自撮りで作る):** đồng ý điều khoản riêng tư, mở camera với khung oval để ướm mặt, bấm chụp (ảnh chỉ lấy phần trong khung oval, nền trong suốt). Sau đó vuốt chọn 1 trong **10 trang phục** (không bắt buộc: mặc định là **衣装なし**, chỉ có khuôn mặt) (ông già Noel, tuần lộc, người tuyết, elf, bà Noel, bánh gừng, thiên thần, cây thông, chim cánh cụt, hộp quà) rồi nhập tên, lời chúc và gửi. Ảnh mặt ghép trang phục hiện trên màn hình chính như một sticker. Camera cần HTTPS (localhost cũng được); không có camera thì chọn ảnh từ máy. Trang phục là SVG trong [costumes.ts](src/lib/costumes.ts).
 - Khi gửi, sticker và nét vẽ được ghép thành một ảnh **nền trong suốt** (lưu ở trường `imageData`). Màn hình chính hiển thị đúng ảnh đó. Không vẽ thì dùng sticker gốc.
 - Trang này chỉ có form: không có liên kết sang màn hình chính hay trang quản trị, và không tải danh sách lời chúc. Sau khi gửi có nút quay lại màn hình nhập.
 
@@ -94,7 +95,7 @@ Dự án dùng Firestore, cấu hình trong [firebase-applet-config.json](fireba
 Quy tắc bảo mật nằm ở [firestore.rules](firestore.rules). Mỗi lần sửa file này cần dán lại vào Firebase Console, mục Firestore Database, Rules, rồi bấm **Publish**. Chú ý chọn đúng database trong `firestoreDatabaseId` của file cấu hình, không phải database `(default)`.
 
 - Chưa Publish thì gửi lời chúc báo `Missing or insufficient permissions`.
-- Tính năng vẽ Brush cần rules mới nhất (có trường `imageData`). Nếu chưa Publish, trang gửi tự gửi lại lời chúc bằng sticker gốc, nét vẽ sẽ mất.
+- Tính năng vẽ Brush và tự chụp ảnh cần rules mới nhất (có trường `imageData`). Nếu chưa Publish, trang gửi tự gửi lại lời chúc bằng sticker gốc, nét vẽ sẽ mất.
 - Rules hiện cho phép mọi người đọc và ghi lời chúc, biểu tượng, cài đặt, chỉ kiểm tra dữ liệu đúng dạng (xem [Lưu ý](#lưu-ý-và-giới-hạn)).
 
 Các collection:
