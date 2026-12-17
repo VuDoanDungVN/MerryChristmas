@@ -1,0 +1,634 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, CheckCircle2, ChevronLeft, ChevronRight, Eraser, Paintbrush, Send, Undo2 } from 'lucide-react';
+import { submitGuestWish } from '../hooks/useEventData';
+import {
+  buildAllShapeOptions,
+  ChristmasShapeGraphic,
+  sanitizeSvgMarkup,
+  stickerSrc,
+} from '../lib/christmasIcons';
+import { VALIDATION_LIMITS, type CustomIcon, type ShapeOption, type StageSettings } from '../types/christmas';
+import { MirrorStrip, Snowflakes } from './StageBackdrop';
+
+interface MobileSubmitViewProps {
+  settings: StageSettings;
+  customIcons: CustomIcon[];
+}
+
+// Guests only ever see this page: no link to the main screen or the admin page.
+
+const BG = '#406036';
+const BRUSH_COLORS = ['#FFFFFF', '#E5493B', '#F5C26B', '#3FA66B', '#3B82F6', '#A855F7', '#EC4899', '#111827'];
+const BRUSH_SIZES = [0.012, 0.024, 0.042]; // fraction of the sticker box
+
+interface Stroke {
+  color: string;
+  w: number;
+  pts: Array<[number, number]>;
+}
+
+function paintStroke(ctx: CanvasRenderingContext2D, stroke: Stroke, size: number) {
+  // A soft dark edge keeps a stroke visible on a sticker of the same colour (e.g. white on the snowman).
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = Math.max(2, size * 0.008);
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.strokeStyle = stroke.color;
+  ctx.fillStyle = stroke.color;
+  ctx.lineWidth = Math.max(1, stroke.w * size);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const pts = stroke.pts;
+  if (pts.length === 1) {
+    ctx.beginPath();
+    ctx.arc(pts[0][0] * size, pts[0][1] * size, ctx.lineWidth / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    return;
+  }
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0] * size, pts[0][1] * size);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = ((pts[i][0] + pts[i + 1][0]) / 2) * size;
+    const my = ((pts[i][1] + pts[i + 1][1]) / 2) * size;
+    ctx.quadraticCurveTo(pts[i][0] * size, pts[i][1] * size, mx, my);
+  }
+  const last = pts[pts.length - 1];
+  ctx.lineTo(last[0] * size, last[1] * size);
+  ctx.stroke();
+  ctx.shadowColor = 'transparent';
+}
+
+function useViewport() {
+  const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
+  useEffect(() => {
+    const on = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  return vp;
+}
+
+/** Transparent canvas laid over one sticker. Draws strokes in normalised (0..1) coordinates. */
+function StrokeLayer({
+  strokes,
+  rev,
+  size,
+  enabled,
+  color,
+  brushW,
+  onChange,
+}: {
+  strokes: Stroke[];
+  rev: number;
+  size: number;
+  enabled: boolean;
+  color: string;
+  brushW: number;
+  onChange: () => void;
+}) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  const currentRef = useRef<Stroke | null>(null);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    for (const s of strokes) paintStroke(ctx, s, size);
+  }, [strokes, rev, size, dpr]);
+
+  const point = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return [
+      Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)),
+      Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)),
+    ];
+  };
+
+  const redrawLast = () => {
+    const ctx = ref.current?.getContext('2d');
+    const cur = currentRef.current;
+    if (!ctx || !cur) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+    for (const s of strokes) paintStroke(ctx, s, size);
+  };
+
+  return (
+    <canvas
+      ref={ref}
+      width={Math.round(size * dpr)}
+      height={Math.round(size * dpr)}
+      className="absolute inset-0 w-full h-full"
+      style={{ pointerEvents: enabled ? 'auto' : 'none', touchAction: enabled ? 'none' : 'auto', cursor: enabled ? 'crosshair' : 'default' }}
+      onPointerDown={(e) => {
+        if (!enabled) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const stroke: Stroke = { color, w: brushW, pts: [point(e)] };
+        strokes.push(stroke);
+        currentRef.current = stroke;
+        redrawLast();
+      }}
+      onPointerMove={(e) => {
+        const cur = currentRef.current;
+        if (!enabled || !cur) return;
+        cur.pts.push(point(e));
+        redrawLast();
+      }}
+      onPointerUp={() => {
+        if (!currentRef.current) return;
+        currentRef.current = null;
+        onChange();
+      }}
+      onPointerCancel={() => {
+        if (!currentRef.current) return;
+        currentRef.current = null;
+        onChange();
+      }}
+    />
+  );
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image load failed'));
+    img.src = src;
+  });
+}
+
+function shapeImageSrc(shape: ShapeOption): string | null {
+  if (shape.source === 'builtin') return stickerSrc(shape.id);
+  const icon = shape.customIcon;
+  if (!icon) return null;
+  if (icon.kind === 'image') return icon.imageUrl || null;
+  const safe = sanitizeSvgMarkup(icon.svgMarkup);
+  if (!safe) return null;
+  const withNs = safe.includes('xmlns=') ? safe : safe.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(withNs)}`;
+}
+
+/** Sticker + brush strokes flattened into one transparent image (no background). */
+async function composeImage(shape: ShapeOption, strokes: Stroke[]): Promise<string | null> {
+  const src = shapeImageSrc(shape);
+  if (!src) return null;
+  const img = await loadImage(src);
+  for (const px of [384, 320, 256]) {
+    const canvas = document.createElement('canvas');
+    canvas.width = px;
+    canvas.height = px;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const iw = img.naturalWidth || px;
+    const ih = img.naturalHeight || px;
+    const k = Math.min(px / iw, px / ih);
+    ctx.drawImage(img, (px - iw * k) / 2, (px - ih * k) / 2, iw * k, ih * k);
+    for (const s of strokes) paintStroke(ctx, s, px);
+    let data = canvas.toDataURL('image/webp', 0.9);
+    if (!data.startsWith('data:image/webp')) data = canvas.toDataURL('image/png');
+    if (data.length <= VALIDATION_LIMITS.WISH_IMAGE_MAX - 2000) return data;
+  }
+  return null;
+}
+
+export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProps) {
+  const shapeOptions = useMemo(
+    () => buildAllShapeOptions(customIcons, settings.disabledBuiltInIds, false),
+    [customIcons, settings.disabledBuiltInIds],
+  );
+
+  const { w: vw, h: vh } = useViewport();
+  const slideSize = Math.round(Math.max(150, Math.min(vw - 32, 380, vh * 0.4)));
+  const lightsH = Math.round(Math.min(110, Math.max(54, vh * 0.08)));
+
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [brushOn, setBrushOn] = useState(false);
+  const [brushColor, setBrushColor] = useState(BRUSH_COLORS[4]);
+  const [brushSizeIdx, setBrushSizeIdx] = useState(1);
+  const strokesRef = useRef<Record<string, Stroke[]>>({});
+  const [rev, setRev] = useState(0);
+
+  const [authorName, setAuthorName] = useState('');
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [done, setDone] = useState<{ shape: ShapeOption; preview: string | null; name: string; message: string } | null>(
+    null,
+  );
+
+  const idx = Math.min(activeIdx, Math.max(0, shapeOptions.length - 1));
+  const activeShape = shapeOptions[idx];
+
+  const strokesFor = (id: string) => (strokesRef.current[id] ??= []);
+  const activeStrokes = activeShape ? strokesFor(activeShape.id) : [];
+  const bump = useCallback(() => setRev((r) => r + 1), []);
+
+  const goTo = (i: number) => {
+    const el = scrollerRef.current;
+    if (!el || shapeOptions.length === 0) return;
+    const next = Math.max(0, Math.min(shapeOptions.length - 1, i));
+    el.scrollTo({ left: next * el.clientWidth, behavior: 'smooth' });
+    setActiveIdx(next);
+  };
+
+  const onScroll = () => {
+    const el = scrollerRef.current;
+    if (!el || el.clientWidth === 0) return;
+    const i = Math.round(el.scrollLeft / el.clientWidth);
+    setActiveIdx((prev) => (prev === i ? prev : i));
+  };
+
+  // Keep the scroller aligned after a resize / rotation.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (el) el.scrollTo({ left: idx * el.clientWidth });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vw]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    const trimmedName = authorName.trim();
+    const trimmedMsg = message.trim();
+
+    if (trimmedName.length < VALIDATION_LIMITS.AUTHOR_MIN) {
+      setErrorMsg('お名前またはニックネームを入力してください。');
+      return;
+    }
+    if (trimmedMsg.length < VALIDATION_LIMITS.MESSAGE_MIN) {
+      setErrorMsg('メッセージは2文字以上入力してください。');
+      return;
+    }
+    if (!activeShape) {
+      setErrorMsg('クリスマスのアイコンを選んでください。');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const drawn = strokesFor(activeShape.id).filter((s) => s.pts.length > 0);
+      let imageData: string | undefined;
+      let preview: string | null = null;
+      if (drawn.length > 0) {
+        try {
+          preview = await composeImage(activeShape, drawn);
+          if (preview) imageData = preview;
+        } catch {
+          preview = null; // e.g. a cross-origin custom icon: send the plain sticker instead
+        }
+      }
+
+      const base = {
+        authorName: trimmedName,
+        message: trimmedMsg,
+        shapeId: activeShape.id,
+        shapeLabel: activeShape.label,
+        accentColor: activeShape.accentColor,
+      };
+      try {
+        await submitGuestWish({ ...base, imageData });
+      } catch (err) {
+        // Firestore rules that predate the drawing feature reject the extra `imageData` field.
+        // Still deliver the wish (with the plain sticker) rather than losing the guest's message.
+        if (!imageData) throw err;
+        console.warn('Wish with drawing rejected; publish the latest firestore.rules. Sending without the drawing.');
+        preview = null;
+        await submitGuestWish(base);
+      }
+
+      strokesRef.current[activeShape.id] = [];
+      bump();
+      setDone({ shape: activeShape, preview, name: trimmedName, message: trimmedMsg });
+      setMessage('');
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : '';
+      setErrorMsg(
+        raw && !raw.includes('Missing or insufficient permissions') && !raw.startsWith('{')
+          ? raw
+          : '送信できませんでした。しばらくしてからもう一度お試しください。',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const cardStyle: React.CSSProperties = {
+    border: '3px solid #fff',
+    borderRadius: 26,
+    background: '#26421f',
+  };
+  const fieldStyle: React.CSSProperties = {
+    background: 'rgba(0,0,0,0.28)',
+    border: '1px solid rgba(255,255,255,0.35)',
+    color: '#fff',
+  };
+
+  return (
+    <div
+      className="relative min-h-dvh w-full overflow-x-hidden text-white"
+      style={{ background: `radial-gradient(ellipse at 50% 30%, #4a6e3e 0%, ${BG} 55%, #36552e 100%)` }}
+    >
+      <MirrorStrip src="/stage/trees.png" height={190} ratio={1080 / 590} width={vw} className="bottom-0 opacity-90" />
+      <Snowflakes intensity="gentle" width={vw} />
+      <MirrorStrip src="/stage/lights.png" height={lightsH} ratio={1080 / 175} width={vw} className="top-0" />
+
+      <main
+        className="relative z-10 mx-auto w-full max-w-md px-4 flex flex-col"
+        style={{ paddingTop: lightsH * 0.6, paddingBottom: 'max(2rem, env(safe-area-inset-bottom))' }}
+      >
+        {done ? (
+          <div className="flex flex-col items-center text-center pt-2 gap-4">
+            <button
+              type="button"
+              onClick={() => setDone(null)}
+              className="self-start min-h-[44px] px-4 rounded-full text-sm font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              style={{ background: 'rgba(0,0,0,0.3)' }}
+            >
+              <ArrowLeft className="w-4 h-4" />
+              入力画面に戻る
+            </button>
+            <div className="relative" style={{ width: slideSize, height: slideSize }}>
+              {done.preview ? (
+                <img src={done.preview} alt="" className="relative w-full h-full object-contain" draggable={false} />
+              ) : (
+                <ChristmasShapeGraphic shapeId={done.shape.id} customIcons={customIcons} className="relative w-full h-full" />
+              )}
+            </div>
+            <div className="inline-flex items-center gap-2 text-lg font-semibold">
+              <CheckCircle2 className="w-5 h-5 text-amber-300" />
+              <span>送信しました!</span>
+            </div>
+            <p className="text-sm text-white/85 max-w-xs leading-relaxed">
+              あなたのメッセージはイベント会場の大画面に表示されます。画面をご覧ください。
+            </p>
+            <div className="w-full px-5 py-4" style={cardStyle}>
+              <div className="text-xs uppercase tracking-[0.14em] text-white/80 mb-1.5 text-right">{done.name}</div>
+              <p className="text-base leading-relaxed break-words">{done.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDone(null)}
+              className="min-h-[48px] w-full rounded-full text-sm font-semibold cursor-pointer active:scale-[0.98] transition-transform"
+              style={{ background: '#F5C26B', color: '#26421f' }}
+            >
+              もう1通送る
+            </button>
+            <p className="text-[11px] text-white/65">戻ると、前に書いた名前はそのまま残ります。</p>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+            <header className="text-center">
+              <h1 className="stage-script text-4xl leading-tight">Merry Christmas</h1>
+              <p className="text-xs text-white/80 mt-0.5">{settings.eventTitle}</p>
+            </header>
+
+            {/* Sticker carousel: swipe to choose, one sticker at a time */}
+            <section aria-label="アイコン" className="relative">
+              {shapeOptions.length === 0 ? (
+                <p className="text-sm py-16 text-center text-white/80">有効なアイコンがありません。</p>
+              ) : (
+                <>
+                  <div
+                    ref={scrollerRef}
+                    onScroll={onScroll}
+                    className="flex snap-x snap-mandatory"
+                    style={{
+                      overflowX: brushOn ? 'hidden' : 'auto',
+                      scrollbarWidth: 'none',
+                      touchAction: brushOn ? 'none' : 'pan-x pan-y',
+                    }}
+                  >
+                    {shapeOptions.map((opt, i) => (
+                      <div key={opt.id} className="snap-center shrink-0 w-full flex items-center justify-center py-1">
+                        <div className="relative" style={{ width: slideSize, height: slideSize }}>
+                          <ChristmasShapeGraphic
+                            shapeId={opt.id}
+                            customIcons={customIcons}
+                            className="relative w-full h-full pointer-events-none"
+                          />
+                          <StrokeLayer
+                            strokes={strokesFor(opt.id)}
+                            rev={rev}
+                            size={slideSize}
+                            enabled={brushOn && i === idx}
+                            color={brushColor}
+                            brushW={BRUSH_SIZES[brushSizeIdx]}
+                            onChange={bump}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="前のアイコン"
+                    onClick={() => goTo(idx - 1)}
+                    disabled={idx === 0}
+                    className="absolute left-0 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/30 flex items-center justify-center disabled:opacity-25 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="次のアイコン"
+                    onClick={() => goTo(idx + 1)}
+                    disabled={idx >= shapeOptions.length - 1}
+                    className="absolute right-0 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/30 flex items-center justify-center disabled:opacity-25 cursor-pointer"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+
+                  <div className="mt-1 flex flex-col items-center gap-1">
+                    <span className="text-sm font-medium">{activeShape?.label}</span>
+                    <span className="text-[11px] tabular-nums text-white/70">
+                      {idx + 1} / {shapeOptions.length}
+                    </span>
+                  </div>
+                </>
+              )}
+            </section>
+
+            {/* Brush */}
+            <section className="px-3 py-2.5 rounded-2xl bg-black/25 backdrop-blur-sm flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBrushOn((v) => !v)}
+                  aria-pressed={brushOn}
+                  className="min-h-[44px] px-4 rounded-full text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors"
+                  style={
+                    brushOn
+                      ? { background: '#F5C26B', color: '#26421f' }
+                      : { background: 'rgba(255,255,255,0.14)', color: '#fff' }
+                  }
+                >
+                  <Paintbrush className="w-4 h-4" />
+                  {brushOn ? 'ブラシ オン' : 'ブラシ'}
+                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="ひとつ戻す"
+                    disabled={activeStrokes.length === 0}
+                    onClick={() => {
+                      activeStrokes.pop();
+                      bump();
+                    }}
+                    className="w-11 h-11 rounded-full bg-white/14 flex items-center justify-center disabled:opacity-30 cursor-pointer"
+                    style={{ background: 'rgba(255,255,255,0.14)' }}
+                  >
+                    <Undo2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="すべて消す"
+                    disabled={activeStrokes.length === 0}
+                    onClick={() => {
+                      if (activeShape) strokesRef.current[activeShape.id] = [];
+                      bump();
+                    }}
+                    className="w-11 h-11 rounded-full flex items-center justify-center disabled:opacity-30 cursor-pointer"
+                    style={{ background: 'rgba(255,255,255,0.14)' }}
+                  >
+                    <Eraser className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {brushOn ? (
+                <>
+                  <div className="flex items-center justify-between gap-1">
+                    {BRUSH_COLORS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-label={`色 ${c}`}
+                        onClick={() => setBrushColor(c)}
+                        className="w-8 h-8 rounded-full cursor-pointer shrink-0"
+                        style={{
+                          background: c,
+                          border: brushColor === c ? '3px solid #F5C26B' : '2px solid rgba(255,255,255,0.55)',
+                        }}
+                      />
+                    ))}
+                    <label
+                      className="relative w-8 h-8 rounded-full overflow-hidden cursor-pointer shrink-0 border-2 border-white/55"
+                      style={{ background: 'conic-gradient(red, yellow, lime, cyan, blue, magenta, red)' }}
+                      title="好きな色"
+                    >
+                      <input
+                        type="color"
+                        value={brushColor}
+                        onChange={(e) => setBrushColor(e.target.value.toUpperCase())}
+                        className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                        aria-label="好きな色"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-white/75 shrink-0">太さ</span>
+                    {BRUSH_SIZES.map((sz, i) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        aria-label={`太さ ${i + 1}`}
+                        onClick={() => setBrushSizeIdx(i)}
+                        className="w-11 h-9 rounded-full flex items-center justify-center cursor-pointer"
+                        style={{
+                          background: brushSizeIdx === i ? 'rgba(245,194,107,0.3)' : 'rgba(255,255,255,0.12)',
+                          border: brushSizeIdx === i ? '1px solid #F5C26B' : '1px solid transparent',
+                        }}
+                      >
+                        <span
+                          className="rounded-full block"
+                          style={{ width: 4 + i * 5, height: 4 + i * 5, background: brushColor }}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[11px] text-white/70 leading-snug">
+                    アイコンの上をなぞって描けます。スワイプで選ぶときはブラシをオフにするか、矢印ボタンを使ってください。
+                  </p>
+                </>
+              ) : (
+                <p className="text-[11px] text-white/70 leading-snug">
+                  左右にスワイプしてアイコンを選び、ブラシをオンにすると絵を描き足せます(描かなくてもOK)。
+                </p>
+              )}
+            </section>
+
+            {/* Message */}
+            <section className="px-4 py-4 flex flex-col gap-3" style={cardStyle}>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="wish-author" className="text-xs font-medium text-white/85">
+                    お名前またはニックネーム
+                  </label>
+                  <span className="text-[11px] tabular-nums text-white/65">
+                    {authorName.length}/{VALIDATION_LIMITS.AUTHOR_MAX}
+                  </span>
+                </div>
+                <input
+                  id="wish-author"
+                  type="text"
+                  required
+                  maxLength={VALIDATION_LIMITS.AUTHOR_MAX}
+                  value={authorName}
+                  onChange={(e) => setAuthorName(e.target.value)}
+                  placeholder="例: みなみ"
+                  className="w-full min-h-[44px] rounded-xl px-3.5 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-amber-300/70 placeholder:text-white/40"
+                  style={fieldStyle}
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="wish-message" className="text-xs font-medium text-white/85">
+                    メッセージ
+                  </label>
+                  <span className="text-[11px] tabular-nums text-white/65">
+                    {message.length}/{VALIDATION_LIMITS.MESSAGE_MAX}
+                  </span>
+                </div>
+                <textarea
+                  id="wish-message"
+                  required
+                  rows={4}
+                  maxLength={VALIDATION_LIMITS.MESSAGE_MAX}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="笑顔と安らぎ、そしてたくさんの素敵な思い出に包まれたクリスマスになりますように!"
+                  className="w-full rounded-xl px-3.5 py-2.5 text-base leading-relaxed focus:outline-none focus:ring-2 focus:ring-amber-300/70 resize-none placeholder:text-white/40"
+                  style={fieldStyle}
+                />
+              </div>
+
+              {errorMsg && (
+                <p className="text-xs font-medium text-red-300" role="alert">
+                  {errorMsg}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting || !activeShape}
+                className="w-full min-h-[50px] rounded-full px-5 py-3 text-sm font-semibold flex items-center justify-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+                style={{ background: '#F5C26B', color: '#26421f' }}
+              >
+                <Send className="w-4 h-4" />
+                <span>{submitting ? '送信中…' : '送信'}</span>
+              </button>
+            </section>
+          </form>
+        )}
+      </main>
+    </div>
+  );
+}

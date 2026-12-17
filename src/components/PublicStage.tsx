@@ -1,0 +1,1096 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Maximize2, Minimize2, Minus, Plus, QrCode, Rabbit, Turtle, Settings, Volume2, VolumeX } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { festiveAudio } from '../lib/christmasAudio';
+import { playlist } from '../lib/playlistPlayer';
+import { CelebrationCanvas, type CelebrationEffect } from './CelebrationCanvas';
+import { MirrorStrip, rng, Snowflakes } from './StageBackdrop';
+import { ChristmasShapeGraphic, CHRISTMAS_STICKERS } from '../lib/christmasIcons';
+import { getSubmitUrl } from '../lib/submitUrl';
+import type { CustomIcon, StageSettings, Wish } from '../types/christmas';
+
+interface PublicStageProps {
+  settings: StageSettings;
+  wishes: Wish[];
+  wishesLoading: boolean;
+  customIcons: CustomIcon[];
+  onNavigateMode: (mode: 'display' | 'submit' | 'admin') => void;
+}
+
+const BG = '#406036';
+// Random wishes: each one is shown for 5s, then the screen waits 10s before the next one.
+const FEATURE_MS = 5000;
+const IDLE_MS = 10000;
+const SCALE_KEY = 'noel-sticker-scale-v2';
+const SCALE_DEFAULT = 2;
+const SCALE_MIN = 0.5;
+const SCALE_MAX = 2;
+const SCALE_STEP = 0.1;
+const SPEED_KEY = 'noel-sticker-speed-v2';
+const SPEED_DEFAULT = 0.2;
+const SPEED_MIN = 0.2;
+const SPEED_MAX = 4;
+const SPEED_STEP = 0.2;
+const MAX_WISHES = 500; // at most this many wish stickers are on screen at once
+const DECOR_COUNT = CHRISTMAS_STICKERS.length;
+// Placeholder stickers leave one by one, in this fixed (pre-shuffled) order, as real wishes arrive.
+const DECOR_ORDER: string[] = (() => {
+  const rand = rng(20261225);
+  const ids = CHRISTMAS_STICKERS.map((st) => st.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  return ids;
+})();
+const BURST_MS = 5000; // a freshly sent wish takes the centre of the screen for 5 seconds
+const EFFECTS: CelebrationEffect[] = ['fireworks', 'snow', 'both'];
+
+interface Featured {
+  wish: Wish;
+  /** true = just sent by a guest: zoom in at the centre, push icons aside, fireworks / snow. */
+  burst: boolean;
+  effect: CelebrationEffect;
+  nonce: number;
+}
+
+interface PushRect {
+  cx: number;
+  cy: number;
+  hw: number;
+  hh: number;
+}
+
+function WishGraphic({
+  wish,
+  shapeId,
+  customIcons,
+  className,
+}: {
+  wish: Wish | null;
+  shapeId: string;
+  customIcons: CustomIcon[];
+  className?: string;
+}) {
+  if (wish?.imageData) {
+    return <img src={wish.imageData} alt="" draggable={false} className={`${className ?? ''} object-contain select-none`} />;
+  }
+  return <ChristmasShapeGraphic shapeId={shapeId} customIcons={customIcons} className={className} />;
+}
+
+/** Deterministic hash so every screen derives the same motion for the same sticker. */
+function hashString(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+interface Drifter {
+  key: string;
+  shapeId: string;
+  wish: Wish | null;
+  scale: number;
+}
+
+function makeDrifter(key: string, shapeId: string, wish: Wish | null): Drifter {
+  const r = rng(hashString(key));
+  return { key, shapeId, wish, scale: 0.85 + r() * 0.3 };
+}
+
+function wishMessageStyle(message: string, vmin: number): React.CSSProperties {
+  const len = message.length;
+  const factor = len <= 28 ? 1 : len <= 60 ? 0.82 : len <= 100 ? 0.66 : 0.54;
+  return { fontSize: Math.max(18, vmin * 0.075 * factor), lineHeight: 1.25 };
+}
+
+export function PublicStage({
+  settings,
+  wishes,
+  wishesLoading,
+  customIcons,
+  onNavigateMode,
+}: PublicStageProps) {
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [size, setSize] = useState({ width: 1280, height: 720 });
+  const [featured, setFeatured] = useState<Featured | null>(null);
+  const [tick, setTick] = useState(0);
+  const [musicPlaying, setMusicPlaying] = useState(false);
+  const userStoppedRef = useRef(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [landedIds, setLandedIds] = useState<Set<string>>(new Set());
+  const [iconScale, setIconScale] = useState<number>(() => {
+    const saved = Number(window.localStorage.getItem(SCALE_KEY));
+    return Number.isFinite(saved) && saved >= SCALE_MIN && saved <= SCALE_MAX ? saved : SCALE_DEFAULT;
+  });
+  const [scaleHint, setScaleHint] = useState(false);
+  const [iconSpeed, setIconSpeed] = useState<number>(() => {
+    const saved = Number(window.localStorage.getItem(SPEED_KEY));
+    return Number.isFinite(saved) && saved >= SPEED_MIN && saved <= SPEED_MAX ? saved : SPEED_DEFAULT;
+  });
+  const [speedHint, setSpeedHint] = useState(false);
+
+  const queueRef = useRef<Wish[]>([]);
+  const seenRef = useRef<Set<string>>(new Set());
+  const initRef = useRef(false);
+  const rotRef = useRef(0);
+  const wishesRef = useRef<Wish[]>(wishes);
+  wishesRef.current = wishes;
+  const featuredRef = useRef<Featured | null>(null);
+  featuredRef.current = featured;
+  const nonceRef = useRef(0);
+  // decorBase: placeholders already removed from the scene. landed: real wishes that have landed.
+  // Placeholders in [decorBase, landed) are fading out; the scene itself is only rebuilt on arrivals.
+  const [decorBase, setDecorBase] = useState(0);
+  const [landed, setLanded] = useState(0);
+  const landedRef = useRef(0);
+  const pendingRef = useRef<Set<string>>(new Set());
+  const hiddenRef = useRef<Set<string>>(new Set());
+  const lastShownRef = useRef<string | null>(null);
+  const pushRectRef = useRef<PushRect | null>(null);
+  // Where the spotlight sticker sat on screen, and a hook into the physics to drop its drifter there.
+  const burstCenterRef = useRef({ x: 0, y: 0 });
+  const placeRef = useRef<((key: string, x: number, y: number) => void) | null>(null);
+
+  /** Close the spotlight. A freshly sent wish lands in the sim exactly where it was shown, then drifts on. */
+  const endFeatured = () => {
+    const cur = featuredRef.current;
+    if (cur?.burst) {
+      placeRef.current?.(`wish-${cur.wish.id}`, burstCenterRef.current.x, burstCenterRef.current.y);
+      setLandedIds((prev) => new Set(prev).add(cur.wish.id));
+      // One placeholder makes way for the real sticker that just landed.
+      if (pendingRef.current.delete(cur.wish.id)) {
+        landedRef.current += 1;
+        setLanded(landedRef.current);
+      }
+    }
+    setFeatured(null);
+  };
+
+  const show = (wish: Wish, burst: boolean) => {
+    nonceRef.current += 1;
+    lastShownRef.current = wish.id;
+    setFeatured({
+      wish,
+      burst,
+      effect: EFFECTS[Math.floor(Math.random() * EFFECTS.length)],
+      nonce: nonceRef.current,
+    });
+  };
+
+  const submitUrl = useMemo(() => getSubmitUrl(), []);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    festiveAudio.setTrack(settings.musicTrack);
+  }, [settings.musicTrack]);
+
+  useEffect(
+    () => () => {
+      festiveAudio.stop();
+      playlist.stop();
+    },
+    [],
+  );
+
+  // Imported songs start by themselves. Browsers only allow sound after a user gesture, so when
+  // autoplay is blocked the first click / key press / touch on the screen starts the music.
+  useEffect(() => {
+    let cancelled = false;
+    let armed = false;
+    const offs: Array<() => void> = [];
+    const disarm = () => {
+      armed = false;
+      offs.splice(0).forEach((off) => off());
+    };
+    const attempt = async () => {
+      if (cancelled || userStoppedRef.current || !playlist.hasTracks() || playlist.isPlaying()) return;
+      if (await playlist.start()) {
+        if (!cancelled) setMusicPlaying(true);
+        disarm();
+        return;
+      }
+      if (armed || cancelled) return;
+      armed = true;
+      const onGesture = () => {
+        disarm();
+        void attempt();
+      };
+      for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) {
+        window.addEventListener(ev, onGesture, { once: true });
+        offs.push(() => window.removeEventListener(ev, onGesture));
+      }
+    };
+    void playlist.reload().then(attempt);
+    let hadTracks = false;
+    const unsub = playlist.subscribe(() => {
+      if (cancelled) return;
+      setMusicPlaying(playlist.isPlaying() || festiveAudio.isPlaying());
+      // Songs were just imported: start them without waiting for another click.
+      if (playlist.hasTracks() && !hadTracks) void attempt();
+      hadTracks = playlist.hasTracks();
+    });
+    return () => {
+      cancelled = true;
+      disarm();
+      unsub();
+    };
+  }, []);
+
+  useEffect(() => {
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, []);
+
+  // New wishes jump the queue and are shown in the spotlight.
+  useEffect(() => {
+    if (wishesLoading) return;
+    if (!initRef.current) {
+      initRef.current = true;
+      wishes.forEach((w) => seenRef.current.add(w.id));
+      landedRef.current = wishes.length;
+      setLanded(wishes.length);
+      setDecorBase(Math.min(DECOR_COUNT, wishes.length));
+      return;
+    }
+    const fresh = wishes.filter((w) => !seenRef.current.has(w.id) && w.createdAt);
+    fresh.forEach((w) => {
+      seenRef.current.add(w.id);
+      pendingRef.current.add(w.id);
+    });
+    // Wishes deleted in the admin page: forget them, and let placeholders come back if needed.
+    const present = new Set(wishes.map((w) => w.id));
+    pendingRef.current.forEach((id) => {
+      if (!present.has(id)) pendingRef.current.delete(id);
+    });
+    const settled = Math.max(0, wishes.length - pendingRef.current.size);
+    if (settled < landedRef.current) {
+      landedRef.current = settled;
+      setLanded(settled);
+      setDecorBase(Math.min(DECOR_COUNT, settled));
+    }
+    if (fresh.length === 0) return;
+    // The scene is rebuilt for the new sticker; placeholders already replaced stay gone.
+    setDecorBase(Math.min(DECOR_COUNT, landedRef.current));
+    queueRef.current.push(...fresh.reverse());
+    // A new wish takes over the centre immediately, unless another new wish is still on screen.
+    const current = featuredRef.current;
+    if (!current || !current.burst) {
+      const next = queueRef.current.shift();
+      if (next) show(next, true);
+    }
+    setTick((t) => t + 1);
+  }, [wishes, wishesLoading]);
+
+  // Spotlight scheduler: show a wish, hide it, wait, repeat. New wishes jump the queue.
+  useEffect(() => {
+    if (featured) {
+      const t = window.setTimeout(endFeatured, featured.burst ? BURST_MS : FEATURE_MS);
+      return () => window.clearTimeout(t);
+    }
+    const delay = queueRef.current.length > 0 ? 500 : IDLE_MS;
+    const t = window.setTimeout(() => {
+      const next = queueRef.current.shift();
+      if (next) {
+        show(next, true);
+        return;
+      }
+      // Otherwise pick a random wish (pinned ones are twice as likely, no immediate repeats).
+      const all = wishesRef.current;
+      const pool = all.flatMap((w) => (w.pinned ? [w, w] : [w])).filter((w) => w.id !== lastShownRef.current);
+      const list = pool.length > 0 ? pool : all;
+      if (list.length > 0) {
+        show(list[Math.floor(Math.random() * list.length)], false);
+      } else {
+        setTick((x) => x + 1);
+      }
+    }, delay);
+    return () => window.clearTimeout(t);
+  }, [featured, tick]);
+
+  const changeScale = (delta: number) => {
+    setIconScale((prev) => {
+      const next = Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, prev + delta)) * 10) / 10;
+      window.localStorage.setItem(SCALE_KEY, String(next));
+      return next;
+    });
+    setSpeedHint(false);
+    setScaleHint(true);
+  };
+
+  const changeSpeed = (delta: number) => {
+    setIconSpeed((prev) => {
+      const next = Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, prev + delta)) * 10) / 10;
+      window.localStorage.setItem(SPEED_KEY, String(next));
+      return next;
+    });
+    setScaleHint(false);
+    setSpeedHint(true);
+  };
+
+  useEffect(() => {
+    if (!speedHint) return;
+    const t = window.setTimeout(() => setSpeedHint(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [speedHint, iconSpeed]);
+
+  useEffect(() => {
+    if (!scaleHint) return;
+    const t = window.setTimeout(() => setScaleHint(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [scaleHint, iconScale]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '+' || e.key === '=') changeScale(SCALE_STEP);
+      else if (e.key === '-' || e.key === '_') changeScale(-SCALE_STEP);
+      else if (e.key === ']') changeSpeed(SPEED_STEP);
+      else if (e.key === '[') changeSpeed(-SPEED_STEP);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const toggleMusic = () => {
+    if (musicPlaying) {
+      userStoppedRef.current = true;
+      festiveAudio.stop();
+      playlist.stop();
+      setMusicPlaying(false);
+    } else {
+      userStoppedRef.current = false;
+      if (playlist.hasTracks()) {
+        void playlist.start().then((ok) => setMusicPlaying(ok));
+      } else {
+        festiveAudio.start(settings.musicTrack);
+        setMusicPlaying(true);
+      }
+    }
+  };
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch {
+      // Fullscreen may be denied inside restricted frames.
+    }
+  };
+
+  // ---------- Responsive layout ----------
+  const { width, height } = size;
+  const vmin = Math.min(width, height);
+  const lightsH = Math.round(Math.min(150, Math.max(64, height * 0.1)));
+  const treesH = Math.round(Math.min(420, Math.max(120, height * 0.3)));
+  const compact = width < 520;
+
+  const qrSize = Math.round(Math.min(150, Math.max(78, vmin * 0.16)));
+
+  // Every wish plus the full decorative set drifts through the whole frame.
+  // Positions are pure functions of (sticker id, wall-clock time), so every screen shows the same scene.
+  const drifters = useMemo(() => {
+    const decor = DECOR_ORDER.slice(decorBase).map((id) => makeDrifter(`decor-${id}`, id, null));
+    const wishList = [...wishes]
+      .sort(
+        (a, b) =>
+          (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0) || a.id.localeCompare(b.id),
+      )
+      .slice(-MAX_WISHES)
+      .map((w) => makeDrifter(`wish-${w.id}`, w.shapeId, w));
+    return [...decor, ...wishList];
+  }, [wishes, decorBase]);
+
+  // Sticker size: the more stickers, the smaller, and never so big that the discs jam the screen.
+  const stickerSize = Math.min(
+    Math.min(170, Math.max(12, Math.sqrt((width * height) / (drifters.length * 3.4)))) * iconScale,
+    Math.sqrt((1.19 * width * height) / drifters.length),
+  );
+
+  // Placeholders that a landed real wish has replaced fade out and leave the physics.
+  hiddenRef.current = new Set(
+    DECOR_ORDER.slice(decorBase, Math.min(DECOR_COUNT, landed)).map((id) => `decor-${id}`),
+  );
+
+  // The physics only cares about which stickers exist, not about their wish text / image, so a
+  // re-delivered snapshot (e.g. the server timestamp arriving) must not rebuild the scene.
+  const driftSig = drifters.map((d) => d.key).join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const physDrifters = useMemo(() => drifters, [driftSig]);
+
+  const driftRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const wallRef = useRef<HTMLDivElement | null>(null);
+  const physicsStartedRef = useRef(false);
+
+  // Rigid-body physics: stickers are discs that bounce off the frame, the QR card and each other.
+  // The simulation uses a fixed time step counted from a shared wall-clock block, so screens of the
+  // same size replay exactly the same scene (state is re-derived from the block start on load).
+  useEffect(() => {
+    const n = physDrifters.length;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const frozen = settings.orbitSpeed === 'paused' || reduce;
+    const speedMul = (settings.orbitSpeed === 'gentle' ? 1.8 : 1) * iconSpeed;
+    const top = lightsH * 0.55;
+    const sizes = physDrifters.map((d) => stickerSize * d.scale);
+    const R = sizes.map((sz) => sz * 0.42);
+    const M = R.map((r) => r * r);
+    const box = settings.showQrCode
+      ? {
+          x0: width / 2 - (qrSize + 16) / 2,
+          x1: width / 2 + (qrSize + 16) / 2,
+          y0: height - 12 - (qrSize + 16) - 30,
+          y1: height,
+        }
+      : null;
+
+    const x = new Float64Array(n);
+    const y = new Float64Array(n);
+    const vx = new Float64Array(n);
+    const vy = new Float64Array(n);
+    const rot = new Float64Array(n);
+    const w = new Float64Array(n);
+    const w0 = new Float64Array(n);
+    const px = new Float64Array(n);
+    const py = new Float64Array(n);
+    const pr = new Float64Array(n);
+
+    const act = new Uint8Array(n).fill(1);
+    const syncActive = () => {
+      const hid = hiddenRef.current;
+      if (hid.size === 0 && !act.includes(0)) return;
+      for (let i = 0; i < n; i++) act[i] = hid.has(physDrifters[i].key) ? 0 : 1;
+    };
+
+    // Uniform grid so collision checks stay cheap with hundreds of stickers.
+    let maxR = 1;
+    for (let i = 0; i < n; i++) if (R[i] > maxR) maxR = R[i];
+    const cell = maxR * 2;
+    const cols = Math.max(1, Math.ceil(width / cell));
+    const rows = Math.max(1, Math.ceil(height / cell));
+    const head = new Int32Array(cols * rows);
+    const chain = new Int32Array(n);
+
+    const DT = 1 / 60;
+    const BLOCK = 60000;
+    let blockStart = 0;
+    let done = 0;
+
+    const collide = (i: number, j: number) => {
+      const dx = x[j] - x[i];
+      const dy = y[j] - y[i];
+      const min = R[i] + R[j];
+      if (dx > min || dx < -min || dy > min || dy < -min) return;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= min * min) return;
+      const dist = Math.sqrt(d2) || 0.001;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      const sep = min - dist;
+      const mi = M[i];
+      const mj = M[j];
+      x[i] -= nx * sep * (mj / (mi + mj));
+      y[i] -= ny * sep * (mj / (mi + mj));
+      x[j] += nx * sep * (mi / (mi + mj));
+      y[j] += ny * sep * (mi / (mi + mj));
+      const rvx = vx[i] - vx[j];
+      const rvy = vy[i] - vy[j];
+      const vn = rvx * nx + rvy * ny;
+      if (vn > 0) {
+        const J = (2 * vn) / (1 / mi + 1 / mj);
+        vx[i] -= (J / mi) * nx;
+        vy[i] -= (J / mi) * ny;
+        vx[j] += (J / mj) * nx;
+        vy[j] += (J / mj) * ny;
+        const vt = rvx * -ny + rvy * nx;
+        w[i] = Math.max(-140, Math.min(140, w[i] + vt * 0.12));
+        w[j] = Math.max(-140, Math.min(140, w[j] + vt * 0.12));
+      }
+    };
+
+    const step = () => {
+      for (let i = 0; i < n; i++) {
+        if (!act[i]) continue;
+        px[i] = x[i];
+        py[i] = y[i];
+        pr[i] = rot[i];
+        x[i] += vx[i] * DT;
+        y[i] += vy[i] * DT;
+        rot[i] += w[i] * DT;
+        w[i] += (-rot[i] * 1.4 - w[i] * 1.6) * DT;
+        const r = R[i];
+        if (x[i] < r) {
+          x[i] = r;
+          vx[i] = Math.abs(vx[i]);
+        } else if (x[i] > width - r) {
+          x[i] = Math.max(r, width - r);
+          vx[i] = -Math.abs(vx[i]);
+        }
+        if (y[i] < top + r) {
+          y[i] = top + r;
+          vy[i] = Math.abs(vy[i]);
+        } else if (y[i] > height - r) {
+          y[i] = Math.max(top + r, height - r);
+          vy[i] = -Math.abs(vy[i]);
+        }
+        if (box) {
+          const cx = Math.min(Math.max(x[i], box.x0), box.x1);
+          const cy = Math.min(Math.max(y[i], box.y0), box.y1);
+          const dx = x[i] - cx;
+          const dy = y[i] - cy;
+          const d2 = dx * dx + dy * dy;
+          if (d2 < r * r) {
+            if (d2 > 1e-6) {
+              const d = Math.sqrt(d2);
+              const nx = dx / d;
+              const ny = dy / d;
+              x[i] = cx + nx * r;
+              y[i] = cy + ny * r;
+              const vn = vx[i] * nx + vy[i] * ny;
+              if (vn < 0) {
+                vx[i] -= 2 * vn * nx;
+                vy[i] -= 2 * vn * ny;
+              }
+            } else {
+              y[i] = box.y0 - r;
+              vy[i] = -Math.abs(vy[i]);
+            }
+          }
+        }
+      }
+      head.fill(-1);
+      for (let i = 0; i < n; i++) {
+        if (!act[i]) continue;
+        const c = Math.min(rows - 1, Math.max(0, Math.floor(y[i] / cell))) * cols + Math.min(cols - 1, Math.max(0, Math.floor(x[i] / cell)));
+        chain[i] = head[c];
+        head[c] = i;
+      }
+      for (let i = 0; i < n; i++) {
+        if (!act[i]) continue;
+        const cx = Math.min(cols - 1, Math.max(0, Math.floor(x[i] / cell)));
+        const cy = Math.min(rows - 1, Math.max(0, Math.floor(y[i] / cell)));
+        for (let gy = Math.max(0, cy - 1); gy <= Math.min(rows - 1, cy + 1); gy++) {
+          for (let gx = Math.max(0, cx - 1); gx <= Math.min(cols - 1, cx + 1); gx++) {
+            for (let j = head[gy * cols + gx]; j >= 0; j = chain[j]) {
+              if (j > i) collide(i, j);
+            }
+          }
+        }
+      }
+    };
+
+    const init = (block: number) => {
+      blockStart = block * BLOCK;
+      const rand = rng(hashString(`${block}|${width}x${height}|${n}`));
+      for (let i = 0; i < n; i++) {
+        const r = rng(hashString(`${block}|${physDrifters[i].key}`));
+        let tries = 0;
+        for (;;) {
+          x[i] = R[i] + rand() * Math.max(1, width - 2 * R[i]);
+          y[i] = top + R[i] + rand() * Math.max(1, height - top - 2 * R[i]);
+          let ok = true;
+          for (let j = 0; j < i && ok; j++) {
+            if (Math.hypot(x[i] - x[j], y[i] - y[j]) < (R[i] + R[j]) * 1.05) ok = false;
+          }
+          if (ok && box) {
+            const cx = Math.min(Math.max(x[i], box.x0), box.x1);
+            const cy = Math.min(Math.max(y[i], box.y0), box.y1);
+            if (Math.hypot(x[i] - cx, y[i] - cy) < R[i] * 1.05) ok = false;
+          }
+          if (ok || ++tries > 60) break;
+        }
+        const ang = r() * Math.PI * 2;
+        const spd = (vmin * 0.022 + r() * vmin * 0.026) * speedMul;
+        vx[i] = Math.cos(ang) * spd;
+        vy[i] = Math.sin(ang) * spd;
+        rot[i] = (r() - 0.5) * 24;
+        w0[i] = 0;
+        w[i] = (r() - 0.5) * 14;
+        px[i] = x[i];
+        py[i] = y[i];
+        pr[i] = rot[i];
+      }
+      done = 0;
+      syncActive();
+      if (!frozen) {
+        const target = Math.floor((Date.now() - blockStart) / 1000 / DT);
+        while (done < target) {
+          step();
+          done++;
+        }
+      }
+    };
+
+    // While a new wish is in the spotlight the icons are shoved out of its rectangle (mostly sideways).
+    // This is a render-time offset only, so the shared deterministic simulation is untouched.
+    let pushCur = 0;
+    let lastRect: PushRect | null = null;
+    const pushOffset = (i: number, cx: number, cy: number): [number, number] => {
+      if (pushCur < 0.001 || !lastRect) return [0, 0];
+      const hw = lastRect.hw + R[i];
+      const hh = lastRect.hh + R[i];
+      const dx = cx - lastRect.cx;
+      const dy = cy - lastRect.cy;
+      if (Math.abs(dx) >= hw || Math.abs(dy) >= hh) return [0, 0];
+      const options: Array<[number, number, number]> = [
+        [hw - dx, hw - dx, 0],
+        [hw + dx, -(hw + dx), 0],
+        [(hh - dy) * 1.7, 0, hh - dy],
+        [(hh + dy) * 1.7, 0, -(hh + dy)],
+      ];
+      let best = options[0];
+      let bestScore = Infinity;
+      for (const o of options) {
+        const nx = cx + o[1];
+        const ny = cy + o[2];
+        const inside = nx >= R[i] && nx <= width - R[i] && ny >= top + R[i] && ny <= height - R[i];
+        const score = o[0] + (inside ? 0 : 1e6);
+        if (score < bestScore) {
+          bestScore = score;
+          best = o;
+        }
+      }
+      let mx = best[1] * pushCur;
+      let my = best[2] * pushCur;
+      mx = Math.min(width - R[i], Math.max(R[i], cx + mx)) - cx;
+      my = Math.min(height - R[i], Math.max(top + R[i], cy + my)) - cy;
+      return [mx, my];
+    };
+
+    const draw = (alpha: number) => {
+      for (let i = 0; i < n; i++) {
+        const el = driftRefs.current[i];
+        if (!el) continue;
+        let cx = px[i] + (x[i] - px[i]) * alpha;
+        let cy = py[i] + (y[i] - py[i]) * alpha;
+        if (pushCur >= 0.001) {
+          const [ox, oy] = pushOffset(i, cx, cy);
+          cx += ox;
+          cy += oy;
+        }
+        const a = pr[i] + (rot[i] - pr[i]) * alpha;
+        el.style.transform = `translate3d(${(cx - sizes[i] / 2).toFixed(1)}px, ${(cy - sizes[i] / 2).toFixed(1)}px, 0) rotate(${a.toFixed(2)}deg)`;
+      }
+    };
+
+    placeRef.current = (key, tx, ty) => {
+      const i = physDrifters.findIndex((d) => d.key === key);
+      if (i < 0) return;
+      x[i] = px[i] = Math.min(width - R[i], Math.max(R[i], tx));
+      y[i] = py[i] = Math.min(height - R[i], Math.max(top + R[i], ty));
+      pr[i] = rot[i];
+      // Anything sitting where the sticker lands is shoved clear so nothing overlaps on arrival.
+      for (let j = 0; j < n; j++) {
+        if (j === i || !act[j]) continue;
+        let dx = x[j] - x[i];
+        let dy = y[j] - y[i];
+        const min = (R[i] + R[j]) * 1.04;
+        let dist = Math.hypot(dx, dy);
+        if (dist >= min) continue;
+        if (dist < 0.001) {
+          dx = 1;
+          dy = 0;
+          dist = 1;
+        }
+        const nx = dx / dist;
+        const ny = dy / dist;
+        x[j] = px[j] = Math.min(width - R[j], Math.max(R[j], x[i] + nx * min));
+        y[j] = py[j] = Math.min(height - R[j], Math.max(top + R[j], y[i] + ny * min));
+        const sp = Math.hypot(vx[j], vy[j]) || 1;
+        vx[j] = nx * sp;
+        vy[j] = ny * sp;
+      }
+      draw(1);
+    };
+
+    const wall = wallRef.current;
+    const fadeThenInit = (block: number) => {
+      if (wall) wall.style.opacity = '0';
+      init(block);
+      draw(1);
+      window.setTimeout(() => {
+        if (wall) wall.style.opacity = '1';
+      }, 60);
+    };
+
+    if (physicsStartedRef.current) fadeThenInit(Math.floor(Date.now() / BLOCK));
+    else {
+      init(Math.floor(Date.now() / BLOCK));
+      draw(1);
+      physicsStartedRef.current = true;
+    }
+    if (frozen) return;
+
+    let raf = 0;
+    let lastFrame = performance.now();
+    const frame = () => {
+      const now = Date.now();
+      const perf = performance.now();
+      const frameDt = Math.min(0.1, (perf - lastFrame) / 1000);
+      lastFrame = perf;
+      syncActive();
+      const rect = pushRectRef.current;
+      if (rect) lastRect = rect;
+      pushCur += ((rect ? 1 : 0) - pushCur) * (1 - Math.exp(-frameDt * (rect ? 5 : 3.2)));
+      if (now - blockStart >= BLOCK) {
+        fadeThenInit(Math.floor(now / BLOCK));
+      }
+      const elapsed = (now - blockStart) / 1000 / DT;
+      const target = Math.floor(elapsed);
+      let guard = 0;
+      while (done < target && guard++ < 2000) {
+        step();
+        done++;
+      }
+      draw(Math.min(1, Math.max(0, elapsed - done)));
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [physDrifters, stickerSize, width, height, lightsH, vmin, qrSize, settings.orbitSpeed, settings.showQrCode, iconSpeed]);
+
+  const landscape = width / height > 1.15;
+  const featuredStickerH = landscape
+    ? Math.min(height * 0.62, width * 0.34)
+    : Math.min(height * 0.36, width * 0.78);
+  const cardW = landscape ? Math.min(width * 0.46, 760) : Math.min(width * 0.9, 640);
+
+  // Layout of a freshly sent wish: sticker over a message card, centred on the screen.
+  const burstStickerH = Math.max(90, Math.min(height * 0.34, width * 0.5, 460));
+  const burstCardW = Math.min(width * 0.88, 640);
+  const burstPad = Math.max(14, vmin * 0.032);
+  const burstMsgStyle = featured ? wishMessageStyle(featured.wish.message, vmin) : { fontSize: 18 };
+  const burstFont = Number(burstMsgStyle.fontSize) || 18;
+  const burstLines = featured
+    ? Math.ceil(featured.wish.message.length / Math.max(6, (burstCardW - 2 * burstPad) / (burstFont * 0.95)))
+    : 1;
+  const burstBoxH = Math.max(Math.max(86, vmin * 0.16), burstLines * burstFont * 1.25 + 2 * burstPad);
+  const burstTotalH = burstStickerH + 46 + burstBoxH;
+  const burstCy = Math.min(height * 0.48, Math.max(burstTotalH / 2 + lightsH * 0.5, height * 0.4));
+  burstCenterRef.current = { x: width / 2, y: burstCy - burstTotalH / 2 + burstStickerH / 2 };
+  pushRectRef.current =
+    featured?.burst
+      ? {
+          cx: width / 2,
+          cy: burstCy,
+          hw: Math.max(burstCardW, burstStickerH) / 2 + 10,
+          hh: burstTotalH / 2 + 8,
+        }
+      : null;
+
+  return (
+    <div
+      ref={stageRef}
+      className="fixed inset-0 overflow-hidden select-none"
+      style={{
+        background: `radial-gradient(ellipse at 50% 35%, #4a6e3e 0%, ${BG} 55%, #36552e 100%)`,
+        color: '#fff',
+      }}
+    >
+      <MirrorStrip
+        src="/stage/trees.png"
+        height={treesH}
+        ratio={1080 / 590}
+        width={width}
+        className="bottom-0"
+      />
+      <Snowflakes intensity={settings.snowIntensity} width={width} />
+
+      {/* Sticker wall */}
+      <div ref={wallRef} className="absolute inset-0" style={{ transition: 'opacity 300ms' }}>
+        {drifters.map((d, i) => {
+          const wish = d.wish;
+          const dim = wish && featured?.wish.id === wish.id;
+          const s = stickerSize * d.scale;
+          return (
+            <div
+              key={d.key}
+              ref={(el) => {
+                driftRefs.current[i] = el;
+              }}
+              className="absolute left-0 top-0 will-change-transform"
+              style={{
+                width: s,
+                height: s,
+                transition: 'opacity 500ms',
+                opacity: hiddenRef.current.has(d.key) ? 0 : dim ? (featured?.burst ? 0 : 0.15) : 1,
+              }}
+            >
+              <div
+                className={wish ? 'relative w-full h-full cursor-pointer' : 'relative w-full h-full'}
+                onClick={wish ? () => show(wish, false) : undefined}
+                style={{
+                  animation: wish && landedIds.has(wish.id) ? 'stage-pop 900ms ease-out both' : undefined,
+                }}
+              >
+                {wish && !wish.imageData && (
+                  <div
+                    className="absolute pointer-events-none"
+                    style={{
+                      inset: '-18%',
+                      background:
+                        'radial-gradient(circle, rgba(255,236,170,0.55) 0%, rgba(255,236,170,0.22) 45%, rgba(255,236,170,0) 70%)',
+                    }}
+                  />
+                )}
+                <WishGraphic
+                  wish={wish}
+                  shapeId={d.shapeId}
+                  customIcons={customIcons}
+                  className="relative w-full h-full"
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <MirrorStrip
+        src="/stage/lights.png"
+        height={lightsH}
+        ratio={1080 / 175}
+        width={width}
+        className="top-0"
+        style={{ animation: 'stage-twinkle 3.2s ease-in-out infinite' }}
+      />
+
+      {/* QR code: bottom centre */}
+      {settings.showQrCode && (
+        <div
+          className="absolute left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5"
+          style={{ bottom: 12 }}
+        >
+          <div className="bg-white rounded-2xl p-2 shadow-lg">
+            <QRCodeSVG value={submitUrl} size={qrSize} level="M" bgColor="#FFFFFF" fgColor="#111827" />
+          </div>
+          <span className="text-[11px] sm:text-xs font-medium text-white/90 text-center drop-shadow">
+            QRコードでメッセージを送ろう
+          </span>
+        </div>
+      )}
+
+      {/* Freshly sent wish: zooms up in the centre with fireworks / snow while the icons make room */}
+      <AnimatePresence>
+        {featured?.burst && (
+          <motion.div
+            key={`burst-${featured.nonce}`}
+            className="absolute inset-0 z-30 overflow-hidden cursor-pointer"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.45 }}
+            onClick={endFeatured}
+          >
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background: `radial-gradient(ellipse at 50% ${(burstCy / height) * 100}%, rgba(20,40,16,0.55) 0%, rgba(20,40,16,0.18) 55%, rgba(20,40,16,0) 80%)`,
+              }}
+            />
+            <CelebrationCanvas effect={featured.effect} />
+            <div className="absolute left-0 right-0 flex justify-center" style={{ top: burstCy - burstTotalH / 2 }}>
+              <motion.div
+                className="flex flex-col items-center"
+                style={{ width: burstCardW }}
+                initial={{ scale: 0.05, y: 60, opacity: 0 }}
+                animate={{ scale: 1, y: 0, opacity: 1 }}
+                exit={{ scale: 0.6, opacity: 0, transition: { duration: 0.35 } }}
+                transition={{ type: 'spring', stiffness: 120, damping: 11, mass: 0.9 }}
+              >
+                <div className="relative shrink-0" style={{ height: burstStickerH, width: burstStickerH }}>
+                  {!featured.wish.imageData && (
+                  <div
+                    className="absolute pointer-events-none"
+                    style={{
+                      inset: '-22%',
+                      background:
+                        'radial-gradient(circle, rgba(255,236,170,0.65) 0%, rgba(255,236,170,0.25) 45%, rgba(255,236,170,0) 70%)',
+                    }}
+                  />
+                  )}
+                  <div
+                    className="relative w-full h-full"
+                    style={
+                      {
+                        '--bob': '-8px',
+                        animation: 'stage-float 4s ease-in-out infinite',
+                      } as React.CSSProperties
+                    }
+                  >
+                    <WishGraphic
+                      wish={featured.wish}
+                      shapeId={featured.wish.shapeId}
+                      customIcons={customIcons}
+                      className="w-full h-full"
+                    />
+                  </div>
+                </div>
+                <div
+                  className="self-end mt-2 mb-1.5 mr-3 font-medium uppercase tracking-[0.14em] text-white drop-shadow"
+                  style={{ fontSize: Math.max(13, Math.min(26, vmin * 0.034)) }}
+                >
+                  {featured.wish.authorName}
+                </div>
+                <div
+                  className="flex w-full items-center justify-center text-center text-white break-words"
+                  style={{
+                    border: '3px solid #fff',
+                    borderRadius: Math.max(22, vmin * 0.05),
+                    background: '#26421f',
+                    padding: burstPad,
+                    minHeight: Math.max(86, vmin * 0.16),
+                    boxShadow: '0 10px 40px rgba(0,0,0,0.35)',
+                  }}
+                >
+                  <p className={featured.wish.message.length > 100 ? '' : 'stage-script'} style={burstMsgStyle}>
+                    {featured.wish.message}
+                  </p>
+                </div>
+              </motion.div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Regular rotation: one random wish every 10 seconds */}
+      <AnimatePresence>
+        {featured && !featured.burst && (
+          <motion.div
+            key={`spot-${featured.nonce}`}
+            className="absolute inset-0 z-30 flex items-center justify-center p-4 cursor-pointer"
+            style={{ background: 'rgba(38, 66, 31, 0.62)', backdropFilter: 'blur(2px)' }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.5 }}
+            onClick={endFeatured}
+          >
+            <motion.div
+              className={`flex items-center justify-center ${landscape ? 'flex-row gap-[3vw]' : 'flex-col gap-4'}`}
+              initial={{ scale: 0.6, y: 40, opacity: 0 }}
+              animate={{ scale: 1, y: 0, opacity: 1 }}
+              exit={{ scale: 0.7, y: 30, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 160, damping: 16 }}
+            >
+              <div style={{ height: featuredStickerH, width: featuredStickerH }} className="shrink-0">
+                <div
+                  className="w-full h-full"
+                  style={
+                    {
+                      '--bob': '-10px',
+                      animation: 'stage-float 5s ease-in-out infinite',
+                    } as React.CSSProperties
+                  }
+                >
+                  <WishGraphic
+                    wish={featured.wish}
+                    shapeId={featured.wish.shapeId}
+                    customIcons={customIcons}
+                    className="w-full h-full"
+                  />
+                </div>
+              </div>
+
+              <div style={{ width: cardW }} className="flex flex-col">
+                <div
+                  className="self-end mb-2 mr-3 font-medium uppercase tracking-[0.14em] text-white"
+                  style={{ fontSize: Math.max(13, Math.min(26, vmin * 0.034)) }}
+                >
+                  {featured.wish.authorName}
+                </div>
+                <div
+                  className="flex items-center justify-center text-center text-white break-words"
+                  style={{
+                    border: '3px solid #fff',
+                    borderRadius: Math.max(22, vmin * 0.05),
+                    background: '#26421f',
+                    padding: Math.max(16, vmin * 0.04),
+                    minHeight: Math.max(110, vmin * 0.22),
+                  }}
+                >
+                  <p
+                    className={featured.wish.message.length > 100 ? '' : 'stage-script'}
+                    style={wishMessageStyle(featured.wish.message, vmin)}
+                  >
+                    {featured.wish.message}
+                  </p>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {(scaleHint || speedHint) && (
+        <div className="absolute left-1/2 top-[14%] -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-black/55 text-white text-sm font-medium pointer-events-none">
+          {speedHint
+            ? `動きの速さ: ${Math.round(iconSpeed * 100)}%`
+            : `アイコンのサイズ: ${Math.round(iconScale * 100)}%`}
+        </div>
+      )}
+
+      {/* Quiet corner controls */}
+      <div
+        className={`absolute z-40 flex items-center gap-1.5 opacity-30 hover:opacity-100 focus-within:opacity-100 transition-opacity ${compact ? 'right-2 bottom-2 flex-col' : 'right-3 top-3'}`}
+      >
+        <ControlButton label="ゆっくり (キー [)" onClick={() => changeSpeed(-SPEED_STEP)}>
+          <Turtle className="w-4 h-4" />
+        </ControlButton>
+        <ControlButton label="はやく (キー ])" onClick={() => changeSpeed(SPEED_STEP)}>
+          <Rabbit className="w-4 h-4" />
+        </ControlButton>
+        <ControlButton label="アイコンを小さく (キー -)" onClick={() => changeScale(-SCALE_STEP)}>
+          <Minus className="w-4 h-4" />
+        </ControlButton>
+        <ControlButton label="アイコンを大きく (キー +)" onClick={() => changeScale(SCALE_STEP)}>
+          <Plus className="w-4 h-4" />
+        </ControlButton>
+        <ControlButton label={musicPlaying ? '音楽オフ' : '音楽オン'} onClick={toggleMusic}>
+          {musicPlaying ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+        </ControlButton>
+        <ControlButton label="全画面" onClick={toggleFullscreen}>
+          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+        </ControlButton>
+        <ControlButton label="メッセージ送信ページ" onClick={() => onNavigateMode('submit')}>
+          <QrCode className="w-4 h-4" />
+        </ControlButton>
+        <ControlButton label="管理" onClick={() => onNavigateMode('admin')}>
+          <Settings className="w-4 h-4" />
+        </ControlButton>
+      </div>
+    </div>
+  );
+}
+
+function ControlButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+      className="w-9 h-9 inline-flex items-center justify-center rounded-full bg-black/35 text-white hover:bg-black/55 cursor-pointer backdrop-blur-sm"
+    >
+      {children}
+    </button>
+  );
+}

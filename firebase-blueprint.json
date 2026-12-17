@@ -1,0 +1,262 @@
+{
+  "entities": {
+    "Wish": {
+      "title": "Christmas Wish",
+      "description": "A festive message submitted by an event guest with a selected Christmas icon.",
+      "type": "object",
+      "properties": {
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Name or nickname of the sender."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 180,
+          "description": "Christmas greeting or wish text."
+        },
+        "shapeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the selected built-in or custom Christmas icon."
+        },
+        "shapeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "description": "Display name of the selected shape."
+        },
+        "accentColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Hex accent color associated with the wish card."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Moderation lifecycle status."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Whether the wish is featured in the stage spotlight."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "authorName",
+        "message",
+        "shapeId",
+        "shapeLabel",
+        "accentColor",
+        "status",
+        "pinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomIcon": {
+      "title": "Custom Christmas Icon",
+      "description": "A custom festive shape or emblem created by an administrator.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Short display label for the icon."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["svg", "image"],
+          "description": "Rendering mode for the custom icon."
+        },
+        "svgMarkup": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 16000,
+          "description": "Sanitized SVG markup when kind is svg."
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40000,
+          "description": "HTTPS URL or compact data URI when kind is image."
+        },
+        "accentColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Default accent hex color for this icon."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether attendees can select this icon."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who created the icon."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "label",
+        "kind",
+        "svgMarkup",
+        "imageUrl",
+        "accentColor",
+        "active",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StageSettings": {
+      "title": "Live Stage Settings",
+      "description": "Real-time customization settings for the public Christmas wish display.",
+      "type": "object",
+      "properties": {
+        "eventTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Main headline displayed on the public stage."
+        },
+        "eventSubtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140,
+          "description": "Supporting prompt or greeting line."
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["midnight-pine", "crimson-velvet", "winter-frost", "candlelight-ivory"],
+          "description": "Color palette and atmosphere preset."
+        },
+        "orbitSpeed": {
+          "type": "string",
+          "enum": ["slow", "gentle", "paused"],
+          "description": "Orbital motion speed around the main frame."
+        },
+        "snowIntensity": {
+          "type": "string",
+          "enum": ["off", "gentle", "festive", "blizzard"],
+          "description": "Density of real-time snowfall."
+        },
+        "cardStyle": {
+          "type": "string",
+          "enum": ["editorial", "glass", "ornament"],
+          "description": "Visual treatment for orbiting wish cards."
+        },
+        "musicEnabled": {
+          "type": "boolean",
+          "description": "Default state for festive background music."
+        },
+        "musicTrack": {
+          "type": "string",
+          "enum": ["jingle-bells", "silent-night", "we-wish-you", "deck-the-halls"],
+          "description": "Active holiday melody track."
+        },
+        "autoApprove": {
+          "type": "boolean",
+          "description": "Whether incoming wishes go live immediately without manual moderation."
+        },
+        "showQrCode": {
+          "type": "boolean",
+          "description": "Whether the scannable QR card is shown on the main display."
+        },
+        "disabledBuiltInIds": {
+          "type": "array",
+          "description": "Bounded list of built-in Christmas icon IDs hidden by admin."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "eventTitle",
+        "eventSubtitle",
+        "theme",
+        "orbitSpeed",
+        "snowIntensity",
+        "cardStyle",
+        "musicEnabled",
+        "musicTrack",
+        "autoApprove",
+        "showQrCode",
+        "disabledBuiltInIds",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "Admin Account",
+      "description": "Authorized administrator granted moderation and customization privileges.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120,
+          "description": "Verified administrator email."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Administrator role marker."
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["email", "role", "addedAt"]
+    }
+  },
+  "firestore": {
+    "/wishes/{wishId}": {
+      "schema": { "$ref": "#/entities/Wish" },
+      "description": "Event guest wishes awaiting moderation or approved for live orbital display."
+    },
+    "/icons/{iconId}": {
+      "schema": { "$ref": "#/entities/CustomIcon" },
+      "description": "Custom Christmas icons managed by event administrators."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/StageSettings" },
+      "description": "Singleton real-time stage configuration document at settings/main."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin authorization registry isolated from public queries."
+    }
+  }
+}

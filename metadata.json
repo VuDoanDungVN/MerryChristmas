@@ -1,0 +1,6 @@
+{
+  "name": "Noel Wish Wall",
+  "description": "Màn hình lời chúc Giáng Sinh tương tác trực tiếp qua mã QR với hiệu ứng tuyết rơi, nhạc lễ hội và bảng điều khiển kiểm duyệt thời gian thực.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

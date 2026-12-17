@@ -1,0 +1,240 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connectivity check endpoint
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidHexColor(color) {
+      return color is string && color.size() == 7 && color.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidWish(data) {
+      return data.keys().hasAll([
+        'authorName',
+        'message',
+        'shapeId',
+        'shapeLabel',
+        'accentColor',
+        'status',
+        'pinned',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'authorName',
+        'message',
+        'shapeId',
+        'shapeLabel',
+        'accentColor',
+        'imageData',
+        'status',
+        'pinned',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      (!('imageData' in data) ||
+        (data.imageData is string &&
+          data.imageData.size() <= 300000 &&
+          data.imageData.matches('^data:image/(png|webp);base64,.*'))) &&
+      data.authorName is string &&
+      data.authorName.size() >= 1 &&
+      data.authorName.size() <= 40 &&
+      data.message is string &&
+      data.message.size() >= 2 &&
+      data.message.size() <= 180 &&
+      data.shapeId is string &&
+      data.shapeId.size() >= 1 &&
+      data.shapeId.size() <= 64 &&
+      data.shapeId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.shapeLabel is string &&
+      data.shapeLabel.size() >= 1 &&
+      data.shapeLabel.size() <= 48 &&
+      isValidHexColor(data.accentColor) &&
+      data.status in ['pending', 'approved', 'rejected'] &&
+      data.pinned is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidIcon(data) {
+      return data.keys().hasAll([
+        'label',
+        'kind',
+        'svgMarkup',
+        'imageUrl',
+        'accentColor',
+        'active',
+        'createdBy',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'label',
+        'kind',
+        'svgMarkup',
+        'imageUrl',
+        'accentColor',
+        'active',
+        'createdBy',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.label is string &&
+      data.label.size() >= 1 &&
+      data.label.size() <= 32 &&
+      data.kind in ['svg', 'image'] &&
+      data.svgMarkup is string &&
+      data.svgMarkup.size() <= 16000 &&
+      data.imageUrl is string &&
+      data.imageUrl.size() <= 40000 &&
+      ((data.kind == 'svg' && data.svgMarkup.size() >= 10) ||
+       (data.kind == 'image' && data.imageUrl.size() >= 8 &&
+        (data.imageUrl.matches('^https://.*') || data.imageUrl.matches('^data:image/(png|jpeg|webp|svg\\+xml);base64,.*')))) &&
+      isValidHexColor(data.accentColor) &&
+      data.active is bool &&
+      data.createdBy is string &&
+      data.createdBy.size() >= 1 &&
+      data.createdBy.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidDisabledBuiltInIds(listVal) {
+      return listVal is list &&
+        listVal.size() <= 30 &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 64));
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+        'eventTitle',
+        'eventSubtitle',
+        'theme',
+        'orbitSpeed',
+        'snowIntensity',
+        'cardStyle',
+        'musicEnabled',
+        'musicTrack',
+        'autoApprove',
+        'showQrCode',
+        'disabledBuiltInIds',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'eventTitle',
+        'eventSubtitle',
+        'theme',
+        'orbitSpeed',
+        'snowIntensity',
+        'cardStyle',
+        'musicEnabled',
+        'musicTrack',
+        'autoApprove',
+        'showQrCode',
+        'disabledBuiltInIds',
+        'updatedAt'
+      ]) &&
+      data.eventTitle is string &&
+      data.eventTitle.size() >= 1 &&
+      data.eventTitle.size() <= 80 &&
+      data.eventSubtitle is string &&
+      data.eventSubtitle.size() <= 140 &&
+      data.theme in ['midnight-pine', 'crimson-velvet', 'winter-frost', 'candlelight-ivory'] &&
+      data.orbitSpeed in ['slow', 'gentle', 'paused'] &&
+      data.snowIntensity in ['off', 'gentle', 'festive', 'blizzard'] &&
+      data.cardStyle in ['editorial', 'glass', 'ornament'] &&
+      data.musicEnabled is bool &&
+      data.musicTrack in ['jingle-bells', 'silent-night', 'we-wish-you', 'deck-the-halls'] &&
+      data.autoApprove is bool &&
+      data.showQrCode is bool &&
+      isValidDisabledBuiltInIds(data.disabledBuiltInIds) &&
+      data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules (no login: access is open, validated by shape) ---
+    match /wishes/{wishId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(wishId) &&
+        isValidWish(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().pinned == false &&
+        incoming().status == 'approved';
+
+      allow update: if isValidId(wishId) &&
+        isValidWish(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'pinned',
+          'message',
+          'authorName',
+          'shapeId',
+          'shapeLabel',
+          'accentColor',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(wishId);
+    }
+
+    match /icons/{iconId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(iconId) &&
+        isValidIcon(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(iconId) &&
+        isValidIcon(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'label',
+          'kind',
+          'svgMarkup',
+          'imageUrl',
+          'accentColor',
+          'active',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(iconId);
+    }
+
+    match /settings/{settingId} {
+      allow get: if settingId == 'main';
+      allow list: if false;
+      allow create, update: if settingId == 'main' &&
+        isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
