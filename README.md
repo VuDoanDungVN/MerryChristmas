@@ -163,7 +163,7 @@ npm run deploy
 
 静的なSPAなので、Amplify Hosting だけで動きます。
 
-1. リポジトリのルートに `amplify.yml` を置きます。
+1. リポジトリのルートの [amplify.yml](amplify.yml) を使います（Vite 8 のため Node 22 を指定しています）。内容：
 
    ```yaml
    version: 1
@@ -171,6 +171,8 @@ npm run deploy
      phases:
        preBuild:
          commands:
+           - nvm install 22
+           - nvm use 22
            - npm ci --legacy-peer-deps
        build:
          commands:
