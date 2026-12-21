@@ -5,13 +5,17 @@ import { QRCodeSVG } from 'qrcode.react';
 import { festiveAudio } from '../lib/christmasAudio';
 import { playlist } from '../lib/playlistPlayer';
 import { CelebrationCanvas, type CelebrationEffect } from './CelebrationCanvas';
+import { GiftBurst, GIFT_REVEAL_S } from './GiftBurst';
+import { RankingPanel } from './RankingPanel';
+import { bgGradient, useStageTheme } from '../lib/stageTheme';
 import { MirrorStrip, rng, Snowflakes } from './StageBackdrop';
 import { ChristmasCountdown } from './StageFestive';
 import { chime, jingle, ting } from '../lib/sfx';
 import { FramedCard } from './FramedCard';
-import { addWishHeart } from '../hooks/useEventData';
+import { castVote, useVotes } from '../lib/votes';
 import { ChristmasShapeGraphic, CHRISTMAS_STICKERS } from '../lib/christmasIcons';
-import { getSubmitUrl } from '../lib/submitUrl';
+import { getSubmitUrl, getVoteUrl } from '../lib/submitUrl';
+import { MESSAGE_WHITESPACE } from '../lib/wishStyle';
 import type { CustomIcon, StageSettings, Wish } from '../types/christmas';
 
 interface PublicStageProps {
@@ -22,7 +26,6 @@ interface PublicStageProps {
   onNavigateMode: (mode: 'display' | 'submit' | 'admin') => void;
 }
 
-const BG = '#406036';
 // Random wishes: each one is shown for 5s, then the screen waits 10s before the next one.
 const FEATURE_MS = 5000;
 const IDLE_MS = 10000;
@@ -50,7 +53,15 @@ const DECOR_ORDER: string[] = (() => {
   }
   return ids;
 })();
-const BURST_MS = 5000; // a freshly sent wish takes the centre of the screen for 5 seconds
+// A freshly sent wish takes the centre of the screen: gift-box intro, then 5 seconds with the wish revealed.
+const BURST_MS = 5000 + Math.round(GIFT_REVEAL_S * 1000);
+// Temporarily hidden (NOT removed): fireworks / snow shown with a new wish. Set to true to bring them back.
+const SHOW_BURST_FIREWORKS_SNOW = false;
+// Left-hand Top 10 ranking of the most-liked wishes. Set to false to hide it.
+const SHOW_RANKING = true;
+// The ranking drawer closes by itself: stays shut for 40 s, then opens for 20 s, and repeats.
+const RANK_CLOSED_MS = 40000;
+const RANK_OPEN_MS = 20000;
 const EFFECTS: CelebrationEffect[] = ['fireworks', 'snow', 'both'];
 
 interface Featured {
@@ -131,6 +142,7 @@ function HeartButton({
   onLike: (w: Wish) => void;
 }) {
   const base = likedBase[wish.id];
+  const { left: votesLeftN } = useVotes();
   const liked = base !== undefined || (() => {
     try {
       return window.localStorage.getItem(`noel-liked-${wish.id}`) === '1';
@@ -147,7 +159,8 @@ function HeartButton({
         e.stopPropagation();
         onLike(wish);
       }}
-      disabled={liked}
+      disabled={liked || votesLeftN === 0}
+      title={!liked && votesLeftN === 0 ? '投票は1台につき2回までです' : undefined}
       className="self-center mt-3 inline-flex items-center gap-2 rounded-full cursor-pointer disabled:cursor-default active:scale-95 transition-transform"
       style={{ padding: `${fs * 0.3}px ${fs * 0.9}px`, background: 'rgba(0,0,0,0.35)', fontSize: fs, color: '#fff' }}
       aria-label="いいね"
@@ -160,7 +173,7 @@ function HeartButton({
   );
 }
 
-function WishGraphic({
+export function WishGraphic({
   wish,
   shapeId,
   customIcons,
@@ -296,7 +309,15 @@ export function PublicStage({
     });
   };
 
+  const { palette } = useStageTheme();
   const submitUrl = useMemo(() => getSubmitUrl(), []);
+  const voteUrl = useMemo(() => getVoteUrl(), []);
+  const [rankOpen, setRankOpen] = useState(false);
+  // Toggling by hand simply restarts the countdown of the new state.
+  useEffect(() => {
+    const t = window.setTimeout(() => setRankOpen((v) => !v), rankOpen ? RANK_OPEN_MS : RANK_CLOSED_MS);
+    return () => window.clearTimeout(t);
+  }, [rankOpen]);
 
   useEffect(() => {
     const el = stageRef.current;
@@ -821,6 +842,9 @@ export function PublicStage({
     };
 
     const draw = (alpha: number) => {
+      // Gentle render-only sway (±SWAY_DEG), each icon with its own phase and speed.
+      const SWAY_DEG = 5;
+      const tSec = performance.now() / 1000;
       for (let i = 0; i < n; i++) {
         const el = driftRefs.current[i];
         if (!el) continue;
@@ -831,7 +855,8 @@ export function PublicStage({
           cx += ox;
           cy += oy;
         }
-        const a = pr[i] + (rot[i] - pr[i]) * alpha;
+        const sway = Math.sin(tSec * (1.1 + (i % 7) * 0.13) + i * 1.7) * SWAY_DEG;
+        const a = pr[i] + (rot[i] - pr[i]) * alpha + sway;
         el.style.transform = `translate3d(${(cx - sizes[i] / 2).toFixed(1)}px, ${(cy - sizes[i] / 2).toFixed(1)}px, 0) rotate(${a.toFixed(2)}deg)`;
       }
     };
@@ -921,7 +946,9 @@ export function PublicStage({
   const burstMsgStyle = featured ? wishMessageStyle(featured.wish.message, vmin) : { fontSize: 18 };
   const burstFont = Number(burstMsgStyle.fontSize) || 18;
   const burstLines = featured
-    ? Math.ceil(featured.wish.message.length / Math.max(6, (burstCardW - 2 * burstPad) / (burstFont * 0.95)))
+    ? featured.wish.message
+        .split('\n')
+        .reduce((n, line) => n + Math.max(1, Math.ceil(line.length / Math.max(6, (burstCardW - 2 * burstPad) / (burstFont * 0.95)))), 0)
     : 1;
   const burstBoxH = Math.max(Math.max(86, vmin * 0.16), burstLines * burstFont * 1.25 + 2 * burstPad);
   const burstTotalH = burstStickerH + 46 + burstBoxH;
@@ -942,8 +969,8 @@ export function PublicStage({
       ref={stageRef}
       className="fixed inset-0 overflow-hidden select-none"
       style={{
-        background: `radial-gradient(ellipse at 50% 35%, #4a6e3e 0%, ${BG} 55%, #36552e 100%)`,
-        color: '#fff',
+        background: bgGradient(palette, '50% 35%'),
+        color: palette.onBg,
       }}
     >
       <MirrorStrip
@@ -953,7 +980,7 @@ export function PublicStage({
         width={width}
         className="bottom-0"
       />
-      <Snowflakes intensity={settings.snowIntensity} width={width} extra={Math.min(40, Math.floor(wishes.length / 2))} />
+      <Snowflakes intensity={settings.snowIntensity} width={width} light={palette.isLight} extra={Math.min(40, Math.floor(wishes.length / 2))} />
 
       {/* Sticker wall */}
       <div ref={wallRef} className="absolute inset-0" style={{ transition: 'opacity 300ms' }}>
@@ -1069,6 +1096,23 @@ export function PublicStage({
         </div>
       )}
 
+      {/* Left: Top 10 most-liked wishes (hidden on phones, where there is no room) */}
+      {SHOW_RANKING && !compact && width >= 760 && (
+        <RankingPanel
+          open={rankOpen}
+          onToggle={() => setRankOpen((v) => !v)}
+          voteUrl={voteUrl}
+          wishes={wishes}
+          top={lightsH + 8}
+          width={width}
+          height={height}
+          vmin={vmin}
+          renderIcon={(w) => (
+            <WishGraphic wish={w} shapeId={w.shapeId} customIcons={customIcons} className="w-full h-full" />
+          )}
+        />
+      )}
+
       {/* QR code: bottom centre */}
       {settings.showQrCode && (
         <div
@@ -1099,35 +1143,46 @@ export function PublicStage({
             <div
               className="absolute inset-0 pointer-events-none"
               style={{
-                background: `radial-gradient(ellipse at 50% ${(burstCy / height) * 100}%, rgba(20,40,16,0.55) 0%, rgba(20,40,16,0.18) 55%, rgba(20,40,16,0) 80%)`,
+                background: `radial-gradient(ellipse at 50% ${(burstCy / height) * 100}%, rgba(${palette.scrim},${palette.isLight ? 0.7 : 0.55}) 0%, rgba(${palette.scrim},${palette.isLight ? 0.25 : 0.18}) 55%, rgba(${palette.scrim},0) 80%)`,
               }}
             />
-            <CelebrationCanvas effect={featured.effect} />
+            {SHOW_BURST_FIREWORKS_SNOW && <CelebrationCanvas effect={featured.effect} />}
+            {/* Gift box: springy zoom-in, shake, then the lid pops and confetti bursts out */}
+            <div
+              className="absolute left-0 right-0"
+              style={{ top: burstCy - burstTotalH / 2 + burstStickerH / 2 - burstStickerH * 0.5 }}
+            >
+              <GiftBurst size={burstStickerH} />
+            </div>
             <div className="absolute left-0 right-0 flex justify-center" style={{ top: burstCy - burstTotalH / 2 }}>
               <motion.div
                 className="flex flex-col items-center"
                 style={{ width: burstCardW }}
-                initial={
-                  featured.wish.entrance === 'drop'
-                    ? { scale: 1, y: -(burstCy + burstTotalH), rotate: -6, opacity: 1 }
-                    : { scale: 0.05, y: 60, opacity: 0 }
-                }
+                // The gift box opens first; the sticker + wish pop out of it once it bursts.
+                initial={{ scale: 0.15, y: 40, opacity: 0 }}
                 animate={{ scale: 1, y: 0, rotate: 0, opacity: 1 }}
                 exit={{ scale: 0.6, opacity: 0, transition: { duration: 0.35 } }}
-                transition={
-                  featured.wish.entrance === 'drop'
-                    ? { type: 'spring', stiffness: 70, damping: 9, mass: 1.2 }
-                    : { type: 'spring', stiffness: 120, damping: 11, mass: 0.9 }
-                }
+                transition={{
+                  delay: GIFT_REVEAL_S,
+                  opacity: { delay: GIFT_REVEAL_S, duration: 0.15 },
+                  type: 'spring',
+                  stiffness: 150,
+                  damping: 9,
+                  mass: 0.9,
+                }}
               >
                 <div className="relative shrink-0" style={{ height: burstStickerH, width: burstStickerH }}>
-                  <div
+                  {/* halo flares up as the wish bursts out of the gift, then settles */}
+                  <motion.div
                     className="absolute pointer-events-none"
                     style={{
                       inset: '-22%',
                       background:
                         'radial-gradient(circle, rgba(255,236,170,0.65) 0%, rgba(255,236,170,0.25) 45%, rgba(255,236,170,0) 70%)',
                     }}
+                    initial={{ scale: 1.9, opacity: 1 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={{ delay: GIFT_REVEAL_S, duration: 1.1, ease: 'easeOut' }}
                   />
                   <div
                     className="relative w-full h-full"
@@ -1160,10 +1215,11 @@ export function PublicStage({
                   style={{
                     padding: burstPad,
                     minHeight: Math.max(86, vmin * 0.16),
-                    boxShadow: '0 10px 40px rgba(0,0,0,0.35)',
+                    // filter (not boxShadow) so the frame's own glow (snow / star) is kept
+                    filter: 'drop-shadow(0 10px 24px rgba(0,0,0,0.35))',
                   }}
                 >
-                  <p className={featured.wish.message.length > 100 ? '' : 'stage-script'} style={burstMsgStyle}>
+                  <p className={featured.wish.message.length > 100 ? '' : 'stage-script'} style={{ ...burstMsgStyle, ...MESSAGE_WHITESPACE }}>
                     {featured.wish.message}
                   </p>
                 </FramedCard>
@@ -1179,7 +1235,7 @@ export function PublicStage({
           <motion.div
             key={`spot-${featured.nonce}`}
             className="absolute inset-0 z-30 flex items-center justify-center p-4 cursor-pointer"
-            style={{ background: 'rgba(38, 66, 31, 0.62)', backdropFilter: 'blur(2px)' }}
+            style={{ background: `rgba(${palette.scrim},${palette.isLight ? 0.7 : 0.62})`, backdropFilter: 'blur(2px)' }}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -1231,7 +1287,7 @@ export function PublicStage({
                 >
                   <p
                     className={featured.wish.message.length > 100 ? '' : 'stage-script'}
-                    style={wishMessageStyle(featured.wish.message, vmin)}
+                    style={{ ...wishMessageStyle(featured.wish.message, vmin), ...MESSAGE_WHITESPACE }}
                   >
                     {featured.wish.message}
                   </p>
@@ -1242,13 +1298,9 @@ export function PublicStage({
                   likedBase={likedBase}
                   onLike={(w) => {
                     if (likedBase[w.id] !== undefined) return;
+                    // Shared 2-votes-per-device limit (also used by the vote page).
+                    if (!castVote(w.id)) return;
                     setLikedBase((m) => ({ ...m, [w.id]: w.hearts ?? 0 }));
-                    try {
-                      window.localStorage.setItem(`noel-liked-${w.id}`, '1');
-                    } catch {
-                      /* private mode */
-                    }
-                    void addWishHeart(w.id);
                   }}
                 />
               </div>
@@ -1258,7 +1310,7 @@ export function PublicStage({
       </AnimatePresence>
 
       {(scaleHint || speedHint) && (
-        <div className="absolute left-1/2 top-[14%] -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-black/55 text-white text-sm font-medium pointer-events-none">
+        <div className="absolute left-1/2 top-[14%] -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-black/55 text-white text-sm font-medium pointer-events-none" style={{ color: '#fff' }}>
           {speedHint
             ? `動きの速さ: ${Math.round(iconSpeed * 100)}%`
             : `アイコンのサイズ: ${Math.round(iconScale * 100)}%`}
@@ -1314,6 +1366,7 @@ function ControlButton({
       aria-label={label}
       onClick={onClick}
       className="w-9 h-9 inline-flex items-center justify-center rounded-full bg-black/35 text-white hover:bg-black/55 cursor-pointer backdrop-blur-sm"
+      style={{ color: '#fff' }}
     >
       {children}
     </button>

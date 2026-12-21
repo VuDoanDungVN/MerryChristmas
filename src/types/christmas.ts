@@ -43,7 +43,7 @@ export interface Wish {
   /** How the wish appears on the main screen (sender's choice). */
   entrance?: 'zoom' | 'drop' | 'fireworks';
   /** Decorative border of the message card. */
-  frame?: 'none' | 'candy' | 'snow' | 'star';
+  frame?: import('../lib/wishStyle').FrameId;
   /** Number of ❤ viewers gave this wish. */
   hearts?: number;
   status: WishStatus;

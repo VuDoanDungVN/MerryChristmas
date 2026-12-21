@@ -1,6 +1,8 @@
 import { Confetti } from './Confetti';
+import { MAX_VOTES, votesLeft } from '../lib/votes';
+import { bgGradient, useStageTheme } from '../lib/stageTheme';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Download, CheckCircle2, ChevronLeft, ChevronRight, Eraser, Paintbrush, Send, Undo2 } from 'lucide-react';
+import { ArrowLeft, Check, Download, CheckCircle2, ChevronLeft, ChevronRight, Eraser, Paintbrush, Send, Shuffle, Undo2 } from 'lucide-react';
 import { submitGuestWish } from '../hooks/useEventData';
 import {
   buildAllShapeOptions,
@@ -13,7 +15,7 @@ import { MirrorStrip, Snowflakes } from './StageBackdrop';
 import { SelfieStudio, type SelfieResult } from './SelfieStudio';
 import { FramedCard } from './FramedCard';
 import { makeKeepsake } from '../lib/keepsake';
-import { ENTRANCES, FRAMES, type Entrance, type FrameId } from '../lib/wishStyle';
+import { ENTRANCES, FRAMES, MESSAGE_WHITESPACE, normalizeMessage, type Entrance, type FrameId } from '../lib/wishStyle';
 
 interface MobileSubmitViewProps {
   settings: StageSettings;
@@ -22,7 +24,6 @@ interface MobileSubmitViewProps {
 
 // Guests only ever see this page: no link to the main screen or the admin page.
 
-const BG = '#406036';
 const BRUSH_COLORS = ['#FFFFFF', '#E5493B', '#F5C26B', '#3FA66B', '#3B82F6', '#A855F7', '#EC4899', '#111827'];
 const BRUSH_SIZES = [0.012, 0.024, 0.042]; // fraction of the sticker box
 
@@ -87,15 +88,16 @@ function withTimeout<T>(p: Promise<T>): Promise<T> {
 }
 
 function SendingOverlay({ step, elapsed }: { step: number; elapsed: number }) {
+  const { palette } = useStageTheme();
   const percent = step >= 2 ? 100 : step === 1 ? 62 : 22;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center px-6"
-      style={{ background: 'rgba(24,44,20,0.82)', backdropFilter: 'blur(3px)' }}
+      style={{ background: `rgba(${palette.scrim},0.82)`, backdropFilter: 'blur(3px)' }}
       role="status"
       aria-live="polite"
     >
-      <div className="w-full max-w-xs rounded-3xl p-6 text-center" style={{ background: '#26421f', border: '3px solid #fff' }}>
+      <div className="w-full max-w-xs rounded-3xl p-6 text-center" style={{ background: palette.card, color: palette.cardText, border: `3px solid ${palette.cardBorder}` }}>
         <div
           className="mx-auto mb-4 w-12 h-12 rounded-full border-4 border-white/25 border-t-amber-300"
           style={{ animation: step >= 2 ? undefined : 'spin 0.9s linear infinite' }}
@@ -104,7 +106,7 @@ function SendingOverlay({ step, elapsed }: { step: number; elapsed: number }) {
         <div className="h-2.5 rounded-full bg-white/15 overflow-hidden mb-3">
           <div
             className="h-full rounded-full"
-            style={{ width: `${percent}%`, background: '#F5C26B', transition: 'width 600ms ease-out' }}
+            style={{ width: `${percent}%`, background: palette.accent, transition: 'width 600ms ease-out' }}
           />
         </div>
         <ol className="text-left text-sm space-y-1.5 mb-3">
@@ -112,7 +114,7 @@ function SendingOverlay({ step, elapsed }: { step: number; elapsed: number }) {
             <li key={label} className="flex items-center gap-2" style={{ opacity: i <= step ? 1 : 0.4 }}>
               <span
                 className="w-5 h-5 rounded-full flex items-center justify-center text-[11px] shrink-0"
-                style={{ background: i < step || step >= 2 ? '#F5C26B' : 'rgba(255,255,255,0.2)', color: '#26421f' }}
+                style={{ background: i < step || step >= 2 ? palette.accent : 'rgba(128,128,128,0.25)', color: palette.accentText }}
               >
                 {i < step || step >= 2 ? <Check className="w-3.5 h-3.5" /> : i + 1}
               </span>
@@ -122,6 +124,78 @@ function SendingOverlay({ step, elapsed }: { step: number; elapsed: number }) {
         </ol>
         <div className="text-xs text-white/70 tabular-nums">
           経過 {elapsed} 秒{elapsed >= 8 && step < 2 ? ' ・ 通信が混み合っています。このまま閉じずにお待ちください。' : ''}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Offered right after sending: go and vote for wishes, or stay on the "sent" screen. */
+function VotePrompt({ onNo }: { onNo: () => void }) {
+  const { palette } = useStageTheme();
+  const left = votesLeft();
+  const goVote = () => {
+    // Same tab, no reload: App listens to popstate and switches to the vote page.
+    window.history.pushState({}, '', '/?mode=vote');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center px-6"
+      style={{ background: `rgba(${palette.scrim},0.7)`, backdropFilter: 'blur(3px)' }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="vote-prompt-title"
+    >
+      <div
+        className="w-full max-w-sm rounded-3xl p-6 text-center text-white flex flex-col items-center gap-3"
+        style={{
+          background: palette.card,
+          color: palette.cardText,
+          border: `2px solid ${palette.highlight}`,
+          boxShadow: '0 16px 48px rgba(0,0,0,0.5)',
+          animation: 'stage-pop 420ms ease-out both',
+        }}
+      >
+        <div className="text-4xl">🗳️</div>
+        <h2 id="vote-prompt-title" className="text-lg font-bold">
+          {left > 0 ? 'メッセージに投票しますか?' : 'みんなのメッセージを見ますか?'}
+        </h2>
+        <p className="text-sm text-white/85 leading-relaxed">
+          {left > 0 ? (
+            <>
+              みんなが送ったメッセージの中から、気に入ったものに ❤ で投票できます。
+              <br />
+              <span className="font-semibold" style={{ color: palette.highlight }}>
+                1台につき最大{MAX_VOTES}票 (残り {left} 票)
+              </span>
+              です。
+            </>
+          ) : (
+            <>
+              この端末の投票はすべて使い切りました。
+              <br />
+              みんなのメッセージ一覧は見ることができます。
+            </>
+          )}
+        </p>
+        <div className="w-full flex flex-col gap-2 mt-1">
+          <button
+            type="button"
+            onClick={goVote}
+            className="min-h-[48px] rounded-full font-bold cursor-pointer active:scale-[0.98] transition-transform"
+            style={{ background: palette.accent, color: palette.accentText }}
+          >
+            {left > 0 ? '❤ 投票する' : '一覧を見る'}
+          </button>
+          <button
+            type="button"
+            onClick={onNo}
+            className="min-h-[44px] rounded-full text-sm font-semibold cursor-pointer"
+            style={{ background: 'rgba(128,128,128,0.22)' }}
+          >
+            今はしない
+          </button>
         </div>
       </div>
     </div>
@@ -265,6 +339,7 @@ async function composeImage(shape: ShapeOption, strokes: Stroke[]): Promise<stri
 }
 
 export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProps) {
+  const { palette } = useStageTheme();
   const shapeOptions = useMemo(
     () => buildAllShapeOptions(customIcons, settings.disabledBuiltInIds, false),
     [customIcons, settings.disabledBuiltInIds],
@@ -300,6 +375,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
   const [frame, setFrame] = useState<FrameId>('none');
   const [mode, setMode] = useState<'sticker' | 'selfie'>('sticker');
   const [selfie, setSelfie] = useState<SelfieResult | null>(null);
+  const [votePrompt, setVotePrompt] = useState(false);
   const [done, setDone] = useState<{ shape: ShapeOption; preview: string | null; name: string; message: string; frame: FrameId } | null>(
     null,
   );
@@ -316,6 +392,17 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
     if (!el || shapeOptions.length === 0) return;
     const next = Math.max(0, Math.min(shapeOptions.length - 1, i));
     el.scrollTo({ left: next * el.clientWidth, behavior: 'smooth' });
+    setActiveIdx(next);
+  };
+
+  /** Jump to a random icon (never the one already shown). */
+  const pickRandom = () => {
+    const el = scrollerRef.current;
+    const count = shapeOptions.length;
+    if (!el || count < 2) return;
+    let next = Math.floor(Math.random() * (count - 1));
+    if (next >= idx) next += 1;
+    el.scrollTo({ left: next * el.clientWidth, behavior: 'auto' });
     setActiveIdx(next);
   };
 
@@ -338,7 +425,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
     setErrorMsg(null);
 
     const trimmedName = authorName.trim();
-    const trimmedMsg = message.trim();
+    const trimmedMsg = normalizeMessage(message);
 
     if (trimmedName.length < VALIDATION_LIMITS.AUTHOR_MIN) {
       setErrorMsg('お名前またはニックネームを入力してください。');
@@ -381,6 +468,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
           message: trimmedMsg,
           frame,
         });
+        setVotePrompt(true);
         setMessage('');
       } catch (err) {
         const raw = err instanceof Error ? err.message : '';
@@ -441,6 +529,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
       strokesRef.current[activeShape.id] = [];
       bump();
       setDone({ shape: activeShape, preview, name: trimmedName, message: trimmedMsg, frame });
+      // Always offer the list of wishes right after sending (the text changes when no votes are left).
+      setVotePrompt(true);
       setMessage('');
     } catch (err) {
       const raw = err instanceof Error ? err.message : '';
@@ -484,24 +574,29 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
   };
 
   const cardStyle: React.CSSProperties = {
-    border: '3px solid #fff',
+    border: `3px solid ${palette.cardBorder}`,
     borderRadius: 26,
-    background: '#26421f',
+    background: palette.card,
+    color: palette.cardText,
   };
+  // Idle chips / round buttons: translucent on dark themes, a soft ink tint on the light theme.
+  const chipBg = palette.isLight ? 'rgba(26,38,31,0.08)' : 'rgba(255,255,255,0.14)';
+  const chipBorder = palette.isLight ? 'rgba(26,38,31,0.3)' : 'rgba(255,255,255,0.3)';
   const fieldStyle: React.CSSProperties = {
-    background: 'rgba(0,0,0,0.28)',
-    border: '1px solid rgba(255,255,255,0.35)',
-    color: '#fff',
+    background: palette.isLight ? 'rgba(26,38,31,0.06)' : 'rgba(0,0,0,0.28)',
+    border: `1px solid ${palette.isLight ? 'rgba(26,38,31,0.35)' : 'rgba(255,255,255,0.35)'}`,
+    color: palette.cardText,
   };
 
   return (
     <div
       className="relative min-h-dvh w-full overflow-x-hidden text-white"
-      style={{ background: `radial-gradient(ellipse at 50% 30%, #4a6e3e 0%, ${BG} 55%, #36552e 100%)` }}
+      style={{ background: bgGradient(palette, '50% 30%'), color: palette.onBg }}
     >
       {submitting && <SendingOverlay step={sendStep} elapsed={elapsed} />}
+      {votePrompt && !submitting && <VotePrompt onNo={() => setVotePrompt(false)} />}
       <MirrorStrip src="/stage/trees.png" height={190} ratio={1080 / 590} width={vw} className="bottom-0 opacity-90" />
-      <Snowflakes intensity="gentle" width={vw} />
+      <Snowflakes intensity="gentle" width={vw} light={palette.isLight} />
       <MirrorStrip src="/stage/lights.png" height={lightsH} ratio={1080 / 175} width={vw} className="top-0" />
 
       <main
@@ -533,7 +628,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
             </div>
             <div
               className="px-5 py-2 rounded-full text-base font-bold"
-              style={{ background: 'rgba(255,210,74,0.18)', color: '#ffe27a', animation: 'stage-twinkle 1.4s ease-in-out infinite' }}
+              style={{ background: palette.isLight ? 'rgba(153,27,27,0.1)' : 'rgba(255,210,74,0.18)', color: palette.highlight, animation: 'stage-twinkle 1.4s ease-in-out infinite' }}
             >
               🎉 大画面を見てね! 🎉
             </div>
@@ -542,7 +637,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
             </p>
             <FramedCard frame={done.frame} radius={26} cornerSize={24} className="w-full px-5 py-4">
               <div className="text-xs uppercase tracking-[0.14em] text-white/80 mb-1.5 text-right">{done.name}</div>
-              <p className="text-base leading-relaxed break-words">{done.message}</p>
+              <p className="text-base leading-relaxed break-words" style={MESSAGE_WHITESPACE}>{done.message}</p>
             </FramedCard>
             <button
               type="button"
@@ -557,7 +652,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
               type="button"
               onClick={() => setDone(null)}
               className="min-h-[48px] w-full rounded-full text-sm font-semibold cursor-pointer active:scale-[0.98] transition-transform"
-              style={{ background: '#F5C26B', color: '#26421f' }}
+              style={{ background: palette.accent, color: palette.accentText }}
             >
               もう1通送る
             </button>
@@ -587,8 +682,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                   className="min-h-[40px] rounded-full text-sm font-semibold cursor-pointer transition-colors"
                   style={
                     mode === key
-                      ? { background: '#F5C26B', color: '#26421f' }
-                      : { background: 'transparent', color: 'rgba(255,255,255,0.85)' }
+                      ? { background: palette.accent, color: palette.accentText }
+                      : { background: 'transparent', color: palette.onBgSoft }
                   }
                 >
                   {label}
@@ -665,6 +760,18 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
               )}
             </section>
 
+            {/* Random pick from every available icon */}
+            <button
+              type="button"
+              onClick={pickRandom}
+              disabled={shapeOptions.length < 2}
+              className="w-full min-h-[44px] rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-40 active:scale-[0.98]"
+              style={{ background: chipBg, color: palette.onBg }}
+            >
+              <Shuffle className="w-4 h-4" />
+              ランダム
+            </button>
+
             {/* Brush */}
             <section className="px-3 py-2.5 rounded-2xl bg-black/25 backdrop-blur-sm flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -675,8 +782,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                   className="min-h-[44px] px-4 rounded-full text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors"
                   style={
                     brushOn
-                      ? { background: '#F5C26B', color: '#26421f' }
-                      : { background: 'rgba(255,255,255,0.14)', color: '#fff' }
+                      ? { background: palette.accent, color: palette.accentText }
+                      : { background: chipBg, color: palette.onBg }
                   }
                 >
                   <Paintbrush className="w-4 h-4" />
@@ -692,7 +799,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                       bump();
                     }}
                     className="w-11 h-11 rounded-full bg-white/14 flex items-center justify-center disabled:opacity-30 cursor-pointer"
-                    style={{ background: 'rgba(255,255,255,0.14)' }}
+                    style={{ background: chipBg }}
                   >
                     <Undo2 className="w-4 h-4" />
                   </button>
@@ -705,7 +812,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                       bump();
                     }}
                     className="w-11 h-11 rounded-full flex items-center justify-center disabled:opacity-30 cursor-pointer"
-                    style={{ background: 'rgba(255,255,255,0.14)' }}
+                    style={{ background: chipBg }}
                   >
                     <Eraser className="w-4 h-4" />
                   </button>
@@ -724,7 +831,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                         className="w-8 h-8 rounded-full cursor-pointer shrink-0"
                         style={{
                           background: c,
-                          border: brushColor === c ? '3px solid #F5C26B' : '2px solid rgba(255,255,255,0.55)',
+                          border: brushColor === c ? `3px solid ${palette.accent}` : '2px solid rgba(255,255,255,0.55)',
                         }}
                       />
                     ))}
@@ -752,8 +859,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                         onClick={() => setBrushSizeIdx(i)}
                         className="w-11 h-9 rounded-full flex items-center justify-center cursor-pointer"
                         style={{
-                          background: brushSizeIdx === i ? 'rgba(245,194,107,0.3)' : 'rgba(255,255,255,0.12)',
-                          border: brushSizeIdx === i ? '1px solid #F5C26B' : '1px solid transparent',
+                          background: brushSizeIdx === i ? `color-mix(in srgb, ${palette.accent} 30%, transparent)` : chipBg,
+                          border: brushSizeIdx === i ? `1px solid ${palette.accent}` : '1px solid transparent',
                         }}
                       >
                         <span
@@ -838,8 +945,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                       className="min-h-[44px] rounded-xl text-sm font-semibold cursor-pointer"
                       style={
                         entrance === en.id
-                          ? { background: '#F5C26B', color: '#26421f' }
-                          : { background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.3)' }
+                          ? { background: palette.accent, color: palette.accentText }
+                          : { background: palette.isLight ? 'rgba(26,38,31,0.06)' : 'rgba(0,0,0,0.28)', border: `1px solid ${chipBorder}` }
                       }
                     >
                       {en.emoji} {en.label}
@@ -860,8 +967,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                       className="min-h-[44px] rounded-xl text-[11px] whitespace-nowrap font-semibold cursor-pointer"
                       style={
                         frame === f.id
-                          ? { background: '#F5C26B', color: '#26421f' }
-                          : { background: 'rgba(0,0,0,0.28)', border: '1px solid rgba(255,255,255,0.3)' }
+                          ? { background: palette.accent, color: palette.accentText }
+                          : { background: palette.isLight ? 'rgba(26,38,31,0.06)' : 'rgba(0,0,0,0.28)', border: `1px solid ${chipBorder}` }
                       }
                     >
                       {f.corner} {f.label}
@@ -869,8 +976,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                   ))}
                 </div>
                 <FramedCard frame={frame} radius={18} cornerSize={22} className="px-4 py-3 text-center">
-                  <p className="stage-script text-xl leading-snug break-words">
-                    {message.trim() || 'Merry Christmas!'}
+                  <p className="stage-script text-xl leading-snug break-words" style={MESSAGE_WHITESPACE}>
+                    {normalizeMessage(message) || 'Merry Christmas!'}
                   </p>
                 </FramedCard>
               </div>
@@ -885,7 +992,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                 type="submit"
                 disabled={submitting || (mode === 'sticker' ? !activeShape : !selfie)}
                 className="w-full min-h-[50px] rounded-full px-5 py-3 text-sm font-semibold flex items-center justify-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50 cursor-pointer"
-                style={{ background: '#F5C26B', color: '#26421f' }}
+                style={{ background: palette.accent, color: palette.accentText }}
               >
                 <Send className="w-4 h-4" />
                 <span>{submitting ? '送信中…' : '送信'}</span>

@@ -7,3 +7,8 @@ export function getSubmitUrl(): string {
   const base = (configured || window.location.origin).replace(/\/+$/, '');
   return `${base}/?mode=submit`;
 }
+
+/** URL encoded in the ranking panel's QR code: the page where everyone can browse all wishes and vote. */
+export function getVoteUrl(): string {
+  return getSubmitUrl().replace('mode=submit', 'mode=vote');
+}

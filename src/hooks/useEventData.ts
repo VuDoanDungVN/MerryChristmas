@@ -16,7 +16,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { isEntrance, isFrame, type Entrance, type FrameId } from '../lib/wishStyle';
+import { isEntrance, isFrame, normalizeMessage, type Entrance, type FrameId } from '../lib/wishStyle';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   DEFAULT_STAGE_SETTINGS,
@@ -106,6 +106,27 @@ export function useCustomIcons(adminMode: boolean) {
   return { icons, loading };
 }
 
+/** Firestore wish document -> Wish (public, approved shape). */
+export function docToWish(d: { id: string; data: () => Record<string, unknown> }): Wish {
+  const data = d.data();
+  return {
+    id: d.id,
+    authorName: String(data.authorName ?? ''),
+    message: String(data.message ?? ''),
+    shapeId: String(data.shapeId ?? 'christmas-tree'),
+    shapeLabel: String(data.shapeLabel ?? ''),
+    accentColor: String(data.accentColor ?? '#E8C57B'),
+    imageData: typeof data.imageData === 'string' ? data.imageData : undefined,
+    entrance: isEntrance(data.entrance) ? data.entrance : undefined,
+    frame: isFrame(data.frame) ? data.frame : undefined,
+    hearts: typeof data.hearts === 'number' ? data.hearts : undefined,
+    status: 'approved',
+    pinned: Boolean(data.pinned),
+    createdAt: (data.createdAt as Wish['createdAt']) ?? null,
+    updatedAt: (data.updatedAt as Wish['updatedAt']) ?? null,
+  };
+}
+
 export function useApprovedWishes(enabled = true) {
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [loading, setLoading] = useState(true);
@@ -118,25 +139,7 @@ export function useApprovedWishes(enabled = true) {
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list: Wish[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            authorName: String(data.authorName ?? ''),
-            message: String(data.message ?? ''),
-            shapeId: String(data.shapeId ?? 'christmas-tree'),
-            shapeLabel: String(data.shapeLabel ?? ''),
-            accentColor: String(data.accentColor ?? '#E8C57B'),
-            imageData: typeof data.imageData === 'string' ? data.imageData : undefined,
-            entrance: isEntrance(data.entrance) ? data.entrance : undefined,
-            frame: isFrame(data.frame) ? data.frame : undefined,
-            hearts: typeof data.hearts === 'number' ? data.hearts : undefined,
-            status: 'approved',
-            pinned: Boolean(data.pinned),
-            createdAt: data.createdAt ?? null,
-            updatedAt: data.updatedAt ?? null,
-          };
-        });
+        const list: Wish[] = snap.docs.map(docToWish);
         list.sort((a, b) => {
           const tA = a.createdAt?.toMillis() ?? 0;
           const tB = b.createdAt?.toMillis() ?? 0;
@@ -217,7 +220,7 @@ export async function submitGuestWish(input: {
   frame?: FrameId;
 }): Promise<string> {
   const authorName = input.authorName.trim().slice(0, VALIDATION_LIMITS.AUTHOR_MAX);
-  const message = input.message.trim().slice(0, VALIDATION_LIMITS.MESSAGE_MAX);
+  const message = normalizeMessage(input.message).slice(0, VALIDATION_LIMITS.MESSAGE_MAX);
   const shapeId = VALIDATION_LIMITS.SHAPE_ID_PATTERN.test(input.shapeId)
     ? input.shapeId.slice(0, VALIDATION_LIMITS.SHAPE_ID_MAX)
     : 'christmas-tree';

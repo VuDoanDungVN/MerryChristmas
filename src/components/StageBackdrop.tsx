@@ -59,7 +59,18 @@ export function MirrorStrip({
   );
 }
 
-export function Snowflakes({ intensity, width, extra = 0 }: { intensity: SnowIntensity; width: number; extra?: number }) {
+export function Snowflakes({
+  intensity,
+  width,
+  extra = 0,
+  light = false,
+}: {
+  intensity: SnowIntensity;
+  width: number;
+  extra?: number;
+  /** On a light page the white flakes get a soft blue-grey halo so they stay visible. */
+  light?: boolean;
+}) {
   const flakes = useMemo(() => {
     const rand = rng(77);
     return Array.from({ length: FLAKE_COUNT[intensity] + (intensity === 'off' ? 0 : extra) }, (_, i) => ({
@@ -93,6 +104,7 @@ export function Snowflakes({ intensity, width, extra = 0 }: { intensity: SnowInt
               '--sway': `${f.sway}px`,
               '--spin': `${f.spin}deg`,
               animation: `stage-fall ${f.dur}s linear ${f.delay}s infinite`,
+              filter: light ? 'drop-shadow(0 0 3px rgba(90,120,160,0.85)) brightness(0.95)' : undefined,
             } as React.CSSProperties
           }
         />

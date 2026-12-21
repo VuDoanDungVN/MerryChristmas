@@ -78,3 +78,33 @@
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+/* Light colour theme (Candlelight Ivory): white text classes used on the guest-facing pages turn dark. */
+.theme-light .text-white,
+.theme-light .text-white\/95,
+.theme-light .text-white\/90,
+.theme-light .text-white\/85,
+.theme-light .text-white\/80,
+.theme-light .text-white\/75,
+.theme-light .text-white\/70,
+.theme-light .text-white\/60 {
+  color: var(--on-bg);
+}
+.theme-light .text-white\/90,
+.theme-light .text-white\/85,
+.theme-light .text-white\/80,
+.theme-light .text-white\/75,
+.theme-light .text-white\/70,
+.theme-light .text-white\/60 {
+  color: var(--on-bg-soft);
+}
+.theme-light input::placeholder {
+  color: rgba(26, 38, 31, 0.5) !important;
+}
+.theme-light .drop-shadow {
+  filter: none;
+}
+.theme-light .bg-black\/25,
+.theme-light .bg-black\/30 {
+  background-color: rgba(26, 38, 31, 0.09);
+}

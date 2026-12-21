@@ -1,0 +1,202 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from 'lucide-react';
+import { castVote, MAX_VOTES, useVotes } from '../lib/votes';
+import { useWishPages, WISH_PAGE_SIZE } from '../hooks/useWishPages';
+import { WishGraphic } from './PublicStage';
+import { MESSAGE_WHITESPACE } from '../lib/wishStyle';
+import { bgGradient, useStageTheme } from '../lib/stageTheme';
+import type { CustomIcon, StageSettings, Wish } from '../types/christmas';
+
+const SEARCH_DEBOUNCE_MS = 600;
+
+/**
+ * Page opened from the ranking QR code / after sending a wish: every wish that was sent (20 per page,
+ * searchable by sender name), with a ❤ vote button (2 votes per device).
+ */
+export function VoteView({ settings, customIcons }: { settings: StageSettings; customIcons: CustomIcon[] }) {
+  const { palette } = useStageTheme();
+  const { votedIds, left } = useVotes();
+  const { wishes, loading, error, page, term, hasPrev, hasNext, next, prev, search, refresh, bumpHeart } = useWishPages();
+  const [text, setText] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+  const topRef = useRef<HTMLDivElement | null>(null);
+
+  // Search only after the user stops typing (and never for an unchanged term), so typing does not spam the API.
+  useEffect(() => {
+    const t = window.setTimeout(() => search(text.trim()), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [text, search]);
+
+  const go = (fn: () => void) => {
+    fn();
+    topRef.current?.scrollIntoView({ block: 'start' });
+  };
+
+  const vote = (w: Wish) => {
+    const ok = castVote(w.id);
+    if (ok) bumpHeart(w.id);
+    setToast(ok ? `❤ 「${w.authorName}」さんに投票しました!` : '投票できませんでした');
+    window.setTimeout(() => setToast(null), 2200);
+  };
+
+  return (
+    <div
+      className="min-h-screen"
+      style={{ background: bgGradient(palette, '50% 20%'), color: palette.onBg, fontFamily: 'inherit' }}
+    >
+      <div ref={topRef} />
+      <header
+        className="sticky top-0 z-10 px-4 pt-4 pb-3 backdrop-blur"
+        style={{ background: `color-mix(in srgb, ${palette.bg[2]} 92%, transparent)`, borderBottom: `1px solid ${palette.panelBorder}` }}
+      >
+        <h1 className="text-center text-lg font-bold">🎄 {settings.eventTitle}</h1>
+        <p className="text-center text-xs text-white/80 mt-0.5">みんなのメッセージに ❤ で投票しよう</p>
+        <div className="mt-2.5 flex items-center justify-between gap-2">
+          <div
+            className="px-3 py-1.5 rounded-full text-sm font-bold"
+            style={{ background: left > 0 ? palette.accent : 'rgba(128,128,128,0.25)', color: left > 0 ? palette.accentText : palette.onBg }}
+          >
+            {left > 0 ? `残り ${left} 票 / ${MAX_VOTES}` : '投票は終了 (閲覧のみ)'}
+          </div>
+          <button
+            type="button"
+            onClick={refresh}
+            aria-label="更新"
+            className="min-h-[36px] px-3 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            style={{ background: 'rgba(128,128,128,0.22)' }}
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            更新
+          </button>
+        </div>
+
+        <div className="mt-2.5 relative">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-white/60" />
+          <input
+            type="search"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) search(text.trim());
+            }}
+            placeholder="名前で検索 (先頭一致)"
+            maxLength={40}
+            className="w-full min-h-[44px] rounded-full pl-9 pr-9 text-sm text-white placeholder:text-white/50 outline-none"
+            style={{ background: palette.isLight ? 'rgba(26,38,31,0.06)' : 'rgba(0,0,0,0.32)', border: `1px solid ${palette.isLight ? 'rgba(26,38,31,0.35)' : 'rgba(255,255,255,0.25)'}`, color: palette.onBg }}
+          />
+          {text && (
+            <button
+              type="button"
+              onClick={() => setText('')}
+              aria-label="検索をクリア"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-full cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+        {left === 0 && (
+          <p className="mt-1.5 text-xs font-semibold" style={{ color: palette.highlight }}>
+            投票できるのは1台につき2票までです。メッセージはこのまま自由に読めます。
+          </p>
+        )}
+        <p className="mt-1.5 text-[11px] text-white/70">1台につき2票まで・同じメッセージには1票だけ・検索は大文字小文字を区別します</p>
+      </header>
+
+      <main className="px-3 py-3 flex flex-col gap-3 max-w-xl mx-auto">
+        {term && (
+          <p className="text-xs text-white/80">
+            「{term}」で始まる名前の検索結果 ・ {page + 1} ページ目
+          </p>
+        )}
+        {loading && <p className="text-center text-sm text-white/80 py-10">読み込み中...</p>}
+        {error && <p className="text-center text-sm text-red-300 py-6">{error}</p>}
+        {!loading && !error && wishes.length === 0 && (
+          <p className="text-center text-sm text-white/80 py-10">
+            {term ? '該当するメッセージはありません。' : 'まだメッセージがありません。'}
+          </p>
+        )}
+        {wishes.map((w, i) => {
+          const voted = votedIds.includes(w.id);
+          const disabled = voted || left === 0;
+          return (
+            <motion.article
+              key={w.id}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: Math.min(i, 8) * 0.04 }}
+              className="flex items-center gap-3 rounded-2xl p-3"
+              style={{ background: palette.card, color: palette.cardText, border: `1px solid ${palette.panelBorder}` }}
+            >
+              <div className="shrink-0 relative" style={{ width: 64, height: 64 }}>
+                <WishGraphic wish={w} shapeId={w.shapeId} customIcons={customIcons} className="w-full h-full" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-sm truncate">{w.authorName}</div>
+                <p className="text-sm text-white/90 leading-snug break-words" style={MESSAGE_WHITESPACE}>{w.message}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => vote(w)}
+                disabled={disabled}
+                aria-label={voted ? '投票済み' : '投票する'}
+                className="shrink-0 min-w-[64px] min-h-[56px] rounded-2xl flex flex-col items-center justify-center cursor-pointer disabled:cursor-default active:scale-95 transition-transform"
+                style={
+                  voted
+                    ? { background: 'rgba(255,77,109,0.25)', border: '1px solid #ff4d6d', color: palette.cardText }
+                    : left === 0
+                      ? { background: 'rgba(128,128,128,0.12)', color: palette.cardText }
+                      : { background: 'rgba(128,128,128,0.2)', border: '1px solid rgba(128,128,128,0.45)', color: palette.cardText }
+                }
+              >
+                <span className="text-xl leading-none" style={!voted && left === 0 ? { opacity: 0.45 } : undefined}>{voted ? '❤️' : '🤍'}</span>
+                <span className="text-xs font-bold tabular-nums mt-0.5">{w.hearts ?? 0}</span>
+              </button>
+            </motion.article>
+          );
+        })}
+
+        {(hasPrev || hasNext) && (
+          <nav className="flex items-center justify-between gap-2 pt-1" aria-label="ページ送り">
+            <button
+              type="button"
+              onClick={() => go(prev)}
+              disabled={!hasPrev || loading}
+              className="min-h-[44px] px-4 rounded-full text-sm font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-35 disabled:cursor-default"
+              style={{ background: 'rgba(128,128,128,0.22)' }}
+            >
+              <ChevronLeft className="w-4 h-4" />
+              前へ
+            </button>
+            <span className="text-sm font-semibold tabular-nums text-white/90">
+              {page + 1} ページ
+              <span className="text-xs text-white/60"> ({WISH_PAGE_SIZE}件ずつ)</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => go(next)}
+              disabled={!hasNext || loading}
+              className="min-h-[44px] px-4 rounded-full text-sm font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-35 disabled:cursor-default"
+              style={{ background: 'rgba(128,128,128,0.22)' }}
+            >
+              次へ
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </nav>
+        )}
+        <div className="h-16" />
+      </main>
+
+      {toast && (
+        <div
+          className="fixed left-1/2 -translate-x-1/2 bottom-6 z-20 px-4 py-2 rounded-full text-sm font-semibold shadow-lg"
+          style={{ background: palette.accent, color: palette.accentText }}
+          role="status"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

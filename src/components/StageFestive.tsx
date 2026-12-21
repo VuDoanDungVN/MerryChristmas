@@ -62,6 +62,7 @@ export function ChristmasCountdown({ top, compact, onChristmas }: { top: number;
         padding: compact ? '4px 12px' : '6px 18px',
         fontSize: compact ? 12 : 15,
         background: 'rgba(20,40,16,0.55)',
+        color: '#fff',
         boxShadow: '0 2px 12px rgba(0,0,0,0.25)',
         letterSpacing: '0.03em',
       }}

@@ -58,7 +58,7 @@ service cloud.firestore {
         'updatedAt'
       ]) &&
       (!('entrance' in data) || data.entrance in ['zoom', 'drop', 'fireworks']) &&
-      (!('frame' in data) || data.frame in ['none', 'candy', 'snow', 'star']) &&
+      (!('frame' in data) || data.frame in ['none', 'candy', 'snow', 'star', 'holly', 'gold', 'lights', 'ribbon', 'wreath', 'ginger', 'bell', 'aurora']) &&
       (!('hearts' in data) || (data.hearts is int && data.hearts >= 0 && data.hearts <= 100000)) &&
       (!('imageData' in data) ||
         (data.imageData is string &&

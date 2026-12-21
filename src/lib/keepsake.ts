@@ -1,5 +1,5 @@
 import { stickerSrc } from './christmasIcons';
-import { FRAMES, type FrameId } from './wishStyle';
+import { FRAMES, FRAME_KEEPSAKE, type FrameId } from './wishStyle';
 
 function loadImg(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
@@ -108,7 +108,8 @@ export async function makeKeepsake(opts: {
   ctx.textAlign = 'center';
 
   roundRect(ctx, cardX, cardY, cardW, cardH, radius);
-  ctx.fillStyle = opts.frame === 'snow' ? '#27536b' : '#26421f';
+  const extra = FRAME_KEEPSAKE[opts.frame];
+  ctx.fillStyle = extra?.fill ?? (opts.frame === 'snow' ? '#27536b' : '#26421f');
   ctx.fill();
   if (opts.frame === 'candy') {
     ctx.save();
@@ -134,6 +135,19 @@ export async function makeKeepsake(opts: {
     ctx.strokeStyle = '#ffd24a';
     ctx.shadowColor = 'rgba(255,210,74,0.8)';
     ctx.shadowBlur = 24;
+    roundRect(ctx, cardX, cardY, cardW, cardH, radius);
+    ctx.stroke();
+    ctx.restore();
+  } else if (extra) {
+    ctx.save();
+    ctx.lineWidth = extra.width;
+    ctx.strokeStyle = extra.stroke;
+    ctx.lineCap = 'round';
+    if (extra.dash) ctx.setLineDash(extra.dash);
+    if (extra.glow) {
+      ctx.shadowColor = extra.glow;
+      ctx.shadowBlur = 24;
+    }
     roundRect(ctx, cardX, cardY, cardW, cardH, radius);
     ctx.stroke();
     ctx.restore();
