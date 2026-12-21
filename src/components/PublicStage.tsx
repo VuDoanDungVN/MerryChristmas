@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Maximize2, Minimize2, Minus, Plus, QrCode, Rabbit, Turtle, Settings, Volume2, VolumeX } from 'lucide-react';
-import { QRCodeSVG } from 'qrcode.react';
 import { festiveAudio } from '../lib/christmasAudio';
 import { playlist } from '../lib/playlistPlayer';
 import { CelebrationCanvas, type CelebrationEffect } from './CelebrationCanvas';
 import { GiftBurst, GIFT_REVEAL_S } from './GiftBurst';
 import { RankingPanel } from './RankingPanel';
+import { ChristmasQr, christmasQrFootprint } from './ChristmasQr';
+import { StarSparkles } from './StarSparkles';
 import { bgGradient, useStageTheme } from '../lib/stageTheme';
 import { MirrorStrip, rng, Snowflakes } from './StageBackdrop';
 import { ChristmasCountdown } from './StageFestive';
@@ -59,6 +60,8 @@ const BURST_MS = 5000 + Math.round(GIFT_REVEAL_S * 1000);
 const SHOW_BURST_FIREWORKS_SNOW = false;
 // Left-hand Top 10 ranking of the most-liked wishes. Set to false to hide it.
 const SHOW_RANKING = true;
+// Company logo at the top centre of the main screen (public/stage/occ*.png). Set to false to hide it.
+const SHOW_LOGO = true;
 // The ranking drawer closes by itself: stays shut for 40 s, then opens for 20 s, and repeats.
 const RANK_CLOSED_MS = 40000;
 const RANK_OPEN_MS = 20000;
@@ -612,14 +615,17 @@ export function PublicStage({
     const sizes = physDrifters.map((d) => stickerSize * d.scale);
     const R = sizes.map((sz) => sz * 0.42);
     const M = R.map((r) => r * r);
-    const box = settings.showQrCode
-      ? {
-          x0: width / 2 - (qrSize + 16) / 2,
-          x1: width / 2 + (qrSize + 16) / 2,
-          y0: height - 12 - (qrSize + 16) - 30,
-          y1: height,
-        }
-      : null;
+    // Solid objects the stickers bounce off: the QR code with the company logo on top of it (bottom centre).
+    const qrFoot = christmasQrFootprint(qrSize, SHOW_LOGO);
+    const boxes: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
+    if (settings.showQrCode) {
+      boxes.push({
+        x0: width / 2 - qrFoot.w / 2,
+        x1: width / 2 + qrFoot.w / 2,
+        y0: height - 12 - qrFoot.total,
+        y1: height,
+      });
+    }
 
     const x = new Float64Array(n);
     const y = new Float64Array(n);
@@ -707,7 +713,7 @@ export function PublicStage({
           y[i] = Math.max(top + r, height - r);
           vy[i] = -Math.abs(vy[i]);
         }
-        if (box) {
+        for (const box of boxes) {
           const cx = Math.min(Math.max(x[i], box.x0), box.x1);
           const cy = Math.min(Math.max(y[i], box.y0), box.y1);
           const dx = x[i] - cx;
@@ -725,6 +731,10 @@ export function PublicStage({
                 vx[i] -= 2 * vn * nx;
                 vy[i] -= 2 * vn * ny;
               }
+            } else if (box.y0 < height / 2) {
+              // centre swallowed by the top object: push it down
+              y[i] = box.y1 + r;
+              vy[i] = Math.abs(vy[i]);
             } else {
               y[i] = box.y0 - r;
               vy[i] = -Math.abs(vy[i]);
@@ -782,7 +792,8 @@ export function PublicStage({
           for (let j = 0; j < n && ok; j++) {
             if (placed[j] && Math.hypot(x[i] - x[j], y[i] - y[j]) < (R[i] + R[j]) * 1.05) ok = false;
           }
-          if (ok && box) {
+          for (const box of boxes) {
+            if (!ok) break;
             const cx = Math.min(Math.max(x[i], box.x0), box.x1);
             const cy = Math.min(Math.max(y[i], box.y0), box.y1);
             if (Math.hypot(x[i] - cx, y[i] - cy) < R[i] * 1.05) ok = false;
@@ -1052,7 +1063,7 @@ export function PublicStage({
         style={{ animation: 'stage-twinkle 3.2s ease-in-out infinite' }}
       />
 
-      <ChristmasCountdown top={lightsH * 0.62} compact={compact} onChristmas={() => setXmas(true)} />
+      <ChristmasCountdown top={lightsH * 0.62} compact={compact} small={SHOW_LOGO} onChristmas={() => setXmas(true)} />
 
       {milestone && (
         <div key={milestone.key} className="absolute inset-0 z-[25] overflow-hidden pointer-events-none">
@@ -1096,6 +1107,7 @@ export function PublicStage({
         </div>
       )}
 
+
       {/* Left: Top 10 most-liked wishes (hidden on phones, where there is no room) */}
       {SHOW_RANKING && !compact && width >= 760 && (
         <RankingPanel
@@ -1113,18 +1125,10 @@ export function PublicStage({
         />
       )}
 
-      {/* QR code: bottom centre */}
+      {/* QR code: bottom centre, dressed for Christmas (the code itself stays on a plain white card) */}
       {settings.showQrCode && (
-        <div
-          className="absolute left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-1.5"
-          style={{ bottom: 12 }}
-        >
-          <div className="bg-white rounded-2xl p-2 shadow-lg">
-            <QRCodeSVG value={submitUrl} size={qrSize} level="M" bgColor="#FFFFFF" fgColor="#111827" />
-          </div>
-          <span className="text-[11px] sm:text-xs font-medium text-white/90 text-center drop-shadow">
-            QRコードでメッセージを送ろう
-          </span>
+        <div className="absolute left-1/2 -translate-x-1/2 z-20" style={{ bottom: 12 }}>
+          <ChristmasQr value={submitUrl} size={qrSize} logo={SHOW_LOGO} light={palette.isLight} caption="QRコードでメッセージを送ろう" />
         </div>
       )}
 
@@ -1172,6 +1176,7 @@ export function PublicStage({
                 }}
               >
                 <div className="relative shrink-0" style={{ height: burstStickerH, width: burstStickerH }}>
+                  <StarSparkles size={burstStickerH} delay={GIFT_REVEAL_S + 0.2} />
                   {/* halo flares up as the wish bursts out of the gift, then settles */}
                   <motion.div
                     className="absolute pointer-events-none"
@@ -1211,6 +1216,8 @@ export function PublicStage({
                   frame={featured.wish.frame}
                   radius={Math.max(22, vmin * 0.05)}
                   cornerSize={Math.max(22, vmin * 0.045)}
+                  fx
+                  fxDelay={GIFT_REVEAL_S + 0.1}
                   className="flex w-full items-center justify-center text-center text-white break-words"
                   style={{
                     padding: burstPad,
@@ -1249,7 +1256,8 @@ export function PublicStage({
               exit={{ scale: 0.7, y: 30, opacity: 0 }}
               transition={{ type: 'spring', stiffness: 160, damping: 16 }}
             >
-              <div style={{ height: featuredStickerH, width: featuredStickerH }} className="shrink-0">
+              <div style={{ height: featuredStickerH, width: featuredStickerH }} className="relative shrink-0">
+                <StarSparkles size={featuredStickerH} delay={0.3} />
                 <div
                   className="w-full h-full"
                   style={
@@ -1279,6 +1287,8 @@ export function PublicStage({
                   frame={featured.wish.frame}
                   radius={Math.max(22, vmin * 0.05)}
                   cornerSize={Math.max(22, vmin * 0.045)}
+                  fx
+                  fxDelay={0.25}
                   className="flex items-center justify-center text-center text-white break-words"
                   style={{
                     padding: Math.max(16, vmin * 0.04),

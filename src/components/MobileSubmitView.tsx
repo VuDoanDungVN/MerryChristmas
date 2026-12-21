@@ -14,6 +14,7 @@ import { VALIDATION_LIMITS, type CustomIcon, type ShapeOption, type StageSetting
 import { MirrorStrip, Snowflakes } from './StageBackdrop';
 import { SelfieStudio, type SelfieResult } from './SelfieStudio';
 import { FramedCard } from './FramedCard';
+import { StarSparkles } from './StarSparkles';
 import { makeKeepsake } from '../lib/keepsake';
 import { ENTRANCES, FRAMES, MESSAGE_WHITESPACE, normalizeMessage, type Entrance, type FrameId } from '../lib/wishStyle';
 
@@ -346,11 +347,14 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
   );
 
   const { w: vw, h: vh } = useViewport();
-  const slideSize = Math.round(Math.max(150, Math.min(vw - 32, 380, vh * 0.4)));
+  // phones get a slightly smaller icon; wider screens (PC) keep the original size
+  const slideSize = Math.round(Math.max(150, Math.min(vw - 32, 380, vh * 0.4)) * (vw < 640 ? 0.85 : 1));
   const lightsH = Math.round(Math.min(110, Math.max(54, vh * 0.08)));
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
+  // Guests do not choose their icon: they press ランダム to be given one (keeps duplicates down on the big screen).
+  const [picked, setPicked] = useState(false);
   const [brushOn, setBrushOn] = useState(false);
   const [brushColor, setBrushColor] = useState(BRUSH_COLORS[4]);
   const [brushSizeIdx, setBrushSizeIdx] = useState(1);
@@ -372,7 +376,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
   }, [submitting]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [entrance, setEntrance] = useState<Entrance>('zoom');
-  const [frame, setFrame] = useState<FrameId>('none');
+  const [frame, setFrame] = useState<FrameId>('snow');
   const [mode, setMode] = useState<'sticker' | 'selfie'>('sticker');
   const [selfie, setSelfie] = useState<SelfieResult | null>(null);
   const [votePrompt, setVotePrompt] = useState(false);
@@ -396,14 +400,49 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
   };
 
   /** Jump to a random icon (never the one already shown). */
+  // photo sending can be switched off by the admin, even while a guest has the page open
+  useEffect(() => {
+    if (!settings.allowPhotoUpload && mode === 'selfie') setMode('sticker');
+  }, [settings.allowPhotoUpload, mode]);
+
+  const [spinning, setSpinning] = useState(false);
+  const [landed, setLanded] = useState(0); // bumps on every landing, to replay the pop
+  const spinTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(spinTimer.current), []);
+
+  /** Spin through the icons fast → slow, then stop on a randomly chosen one. */
   const pickRandom = () => {
     const el = scrollerRef.current;
     const count = shapeOptions.length;
-    if (!el || count < 2) return;
-    let next = Math.floor(Math.random() * (count - 1));
-    if (next >= idx) next += 1;
-    el.scrollTo({ left: next * el.clientWidth, behavior: 'auto' });
-    setActiveIdx(next);
+    if (!el || count < 1 || (count < 2 && picked) || spinning) return;
+    let target: number;
+    if (picked && count > 1) {
+      target = Math.floor(Math.random() * (count - 1));
+      if (target >= idx) target += 1;
+    } else {
+      target = Math.floor(Math.random() * count); // first spin: any icon
+    }
+    setPicked(true);
+    const steps = count + ((target - idx + count) % count) || count; // one full lap, then onto the target
+    const show = (i: number) => {
+      el.scrollTo({ left: i * el.clientWidth, behavior: 'auto' });
+      setActiveIdx(i);
+    };
+    setSpinning(true);
+    let k = 0;
+    const tick = () => {
+      k += 1;
+      const cur = (idx + k) % count;
+      show(cur);
+      if (k >= steps) {
+        setSpinning(false);
+        setLanded((n) => n + 1);
+        return;
+      }
+      const p = k / steps; // 0..1: 40ms at first, ~420ms for the last few
+      spinTimer.current = window.setTimeout(tick, 40 + 380 * Math.pow(p, 3));
+    };
+    spinTimer.current = window.setTimeout(tick, 40);
   };
 
   const onScroll = () => {
@@ -483,8 +522,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
       return;
     }
 
-    if (!activeShape) {
-      setErrorMsg('クリスマスのアイコンを選んでください。');
+    if (!activeShape || !picked) {
+      setErrorMsg('ランダムボタンを押してアイコンを受け取ってください。');
       return;
     }
 
@@ -528,6 +567,8 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
       await new Promise((r) => window.setTimeout(r, 500));
       strokesRef.current[activeShape.id] = [];
       bump();
+      setPicked(false); // next wish needs a new ランダム
+      setActiveIdx(0);
       setDone({ shape: activeShape, preview, name: trimmedName, message: trimmedMsg, frame });
       // Always offer the list of wishes right after sending (the text changes when no votes are left).
       setVotePrompt(true);
@@ -665,6 +706,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
               <p className="text-xs text-white/80 mt-0.5">{settings.eventTitle}</p>
             </header>
 
+            {settings.allowPhotoUpload && (
             <div role="tablist" className="grid grid-cols-2 gap-1 p-1 rounded-full bg-black/25">
               {([
                 ['sticker', 'スタンプで作る'],
@@ -690,8 +732,9 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                 </button>
               ))}
             </div>
+            )}
 
-            {mode === 'sticker' ? (
+            {mode === 'sticker' || !settings.allowPhotoUpload ? (
               <>
             {/* Sticker carousel: swipe to choose, one sticker at a time */}
             <section aria-label="アイコン" className="relative">
@@ -699,58 +742,83 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                 <p className="text-sm py-16 text-center text-white/80">有効なアイコンがありません。</p>
               ) : (
                 <>
+                  {/* Halo + stars live outside the scroller (it clips), so they fade out softly instead of ending at the icon's box */}
+                  {picked && !spinning && (
+                    <div
+                      key={`glow${landed}`}
+                      aria-hidden="true"
+                      className="ms-glow absolute pointer-events-none"
+                      style={{
+                        left: '50%',
+                        top: 4 + slideSize / 2,
+                        width: slideSize * 1.7,
+                        height: slideSize * 1.7,
+                        marginLeft: -slideSize * 0.85,
+                        marginTop: -slideSize * 0.85,
+                        background:
+                          'radial-gradient(circle closest-side, rgba(255,236,170,0.65) 0%, rgba(255,236,170,0.3) 38%, rgba(255,236,170,0.1) 65%, rgba(255,236,170,0) 100%)',
+                      }}
+                    />
+                  )}
                   <div
                     ref={scrollerRef}
                     onScroll={onScroll}
-                    className="flex snap-x snap-mandatory"
+                    className="relative flex snap-x snap-mandatory"
                     style={{
-                      overflowX: brushOn ? 'hidden' : 'auto',
+                      overflowX: 'hidden', // no swiping: the icon comes from ランダム
+                      visibility: picked ? 'visible' : 'hidden',
                       scrollbarWidth: 'none',
-                      touchAction: brushOn ? 'none' : 'pan-x pan-y',
+                      touchAction: brushOn ? 'none' : 'pan-y',
                     }}
                   >
                     {shapeOptions.map((opt, i) => (
                       <div key={opt.id} className="snap-center shrink-0 w-full flex items-center justify-center py-1">
                         <div className="relative" style={{ width: slideSize, height: slideSize }}>
-                          <ChristmasShapeGraphic
-                            shapeId={opt.id}
-                            customIcons={customIcons}
-                            className="relative w-full h-full pointer-events-none"
-                          />
-                          <StrokeLayer
-                            strokes={strokesFor(opt.id)}
-                            rev={rev}
-                            size={slideSize}
-                            enabled={brushOn && i === idx}
-                            color={brushColor}
-                            brushW={BRUSH_SIZES[brushSizeIdx]}
-                            onChange={bump}
-                          />
+                          <div
+                            key={i === idx ? `a${landed}` : 'i'}
+                            className={`absolute inset-0 ${i === idx && !brushOn && !spinning ? 'ms-sway' : ''} ${i === idx && landed > 0 && !spinning ? 'ms-pop' : ''}`}
+                          >
+                            <ChristmasShapeGraphic
+                              shapeId={opt.id}
+                              customIcons={customIcons}
+                              className="relative w-full h-full pointer-events-none"
+                            />
+                            <StrokeLayer
+                              strokes={strokesFor(opt.id)}
+                              rev={rev}
+                              size={slideSize}
+                              enabled={brushOn && i === idx}
+                              color={brushColor}
+                              brushW={BRUSH_SIZES[brushSizeIdx]}
+                              onChange={bump}
+                            />
+                          </div>
                         </div>
                       </div>
                     ))}
                   </div>
 
-                  <button
-                    type="button"
-                    aria-label="前のアイコン"
-                    onClick={() => goTo(idx - 1)}
-                    disabled={idx === 0}
-                    className="absolute left-0 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/30 flex items-center justify-center disabled:opacity-25 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="次のアイコン"
-                    onClick={() => goTo(idx + 1)}
-                    disabled={idx >= shapeOptions.length - 1}
-                    className="absolute right-0 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-black/30 flex items-center justify-center disabled:opacity-25 cursor-pointer"
-                  >
-                    <ChevronRight className="w-5 h-5" />
-                  </button>
+                  {picked && (
+                    <div className="absolute pointer-events-none" style={{ left: '50%', top: 4, width: slideSize, height: slideSize, marginLeft: -slideSize / 2 }}>
+                      <div className="absolute" style={{ inset: -slideSize * 0.12 }}>
+                        <StarSparkles size={slideSize * 1.24} />
+                      </div>
+                    </div>
+                  )}
+                  {!picked && (
+                    <div
+                      className="absolute inset-x-0 top-0 flex flex-col items-center justify-center text-center"
+                      style={{ height: slideSize + 8 }}
+                    >
+                      <div className="relative" style={{ width: slideSize * 0.6, height: slideSize * 0.6 }}>
+                        <div className="ms-sway absolute inset-0 flex items-center justify-center" style={{ fontSize: slideSize * 0.42 }}>🎁</div>
+                        <StarSparkles size={slideSize * 0.6} />
+                      </div>
+                      <p className="text-sm font-semibold mt-3">ランダムボタンを押して、アイコンを受け取ろう！</p>
+                    </div>
+                  )}
 
-                  <div className="mt-1 flex flex-col items-center gap-1">
+                  <div className="mt-1 flex flex-col items-center gap-1" style={{ visibility: picked ? 'visible' : 'hidden' }}>
                     <span className="text-sm font-medium">{activeShape?.label}</span>
                     <span className="text-[11px] tabular-nums text-white/70">
                       {idx + 1} / {shapeOptions.length}
@@ -764,12 +832,12 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
             <button
               type="button"
               onClick={pickRandom}
-              disabled={shapeOptions.length < 2}
+              disabled={shapeOptions.length < 1 || spinning}
               className="w-full min-h-[44px] rounded-full text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-40 active:scale-[0.98]"
-              style={{ background: chipBg, color: palette.onBg }}
+              style={picked ? { background: chipBg, color: palette.onBg } : { background: palette.accent, color: palette.accentText }}
             >
               <Shuffle className="w-4 h-4" />
-              ランダム
+              {picked ? 'もう一度ランダム' : 'ランダム'}
             </button>
 
             {/* Brush */}
@@ -777,9 +845,10 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
               <div className="flex items-center justify-between gap-2">
                 <button
                   type="button"
+                  disabled={!picked}
                   onClick={() => setBrushOn((v) => !v)}
                   aria-pressed={brushOn}
-                  className="min-h-[44px] px-4 rounded-full text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors"
+                  className="min-h-[44px] px-4 rounded-full text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors disabled:opacity-40"
                   style={
                     brushOn
                       ? { background: palette.accent, color: palette.accentText }
@@ -876,7 +945,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
                 </>
               ) : (
                 <p className="text-[11px] text-white/70 leading-snug">
-                  左右にスワイプしてアイコンを選び、ブラシをオンにすると絵を描き足せます(描かなくてもOK)。
+                  ランダムで届いたアイコンに、ブラシをオンにすると絵を描き足せます(描かなくてもOK)。
                 </p>
               )}
             </section>
@@ -990,7 +1059,7 @@ export function MobileSubmitView({ settings, customIcons }: MobileSubmitViewProp
 
               <button
                 type="submit"
-                disabled={submitting || (mode === 'sticker' ? !activeShape : !selfie)}
+                disabled={submitting || (mode === 'sticker' ? !activeShape || !picked : !selfie)}
                 className="w-full min-h-[50px] rounded-full px-5 py-3 text-sm font-semibold flex items-center justify-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-50 cursor-pointer"
                 style={{ background: palette.accent, color: palette.accentText }}
               >

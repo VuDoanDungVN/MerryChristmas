@@ -16,7 +16,18 @@ const pad = (n: number) => String(n).padStart(2, '0');
  * "X days to Christmas" pill. `onChristmas` fires once when the clock passes midnight on the 25th
  * while the page is open. (Test hook: ?countdown=SECONDS makes the target that many seconds away.)
  */
-export function ChristmasCountdown({ top, compact, onChristmas }: { top: number; compact: boolean; onChristmas: () => void }) {
+export function ChristmasCountdown({
+  top,
+  compact,
+  small = false,
+  onChristmas,
+}: {
+  top: number;
+  compact: boolean;
+  /** A smaller pill (used under the logo). */
+  small?: boolean;
+  onChristmas: () => void;
+}) {
   const fake = useMemo(() => {
     const v = Number(new URLSearchParams(window.location.search).get('countdown'));
     return Number.isFinite(v) && v > 0 ? Date.now() + v * 1000 : 0;
@@ -59,8 +70,8 @@ export function ChristmasCountdown({ top, compact, onChristmas }: { top: number;
       className="absolute left-1/2 -translate-x-1/2 z-30 pointer-events-none whitespace-nowrap rounded-full font-semibold text-white"
       style={{
         top,
-        padding: compact ? '4px 12px' : '6px 18px',
-        fontSize: compact ? 12 : 15,
+        padding: small ? '3px 12px' : compact ? '4px 12px' : '6px 18px',
+        fontSize: small ? 11 : compact ? 12 : 15,
         background: 'rgba(20,40,16,0.55)',
         color: '#fff',
         boxShadow: '0 2px 12px rgba(0,0,0,0.25)',

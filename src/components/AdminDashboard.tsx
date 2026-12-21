@@ -133,6 +133,7 @@ export function AdminDashboard({
     musicTrack: settings.musicTrack,
     autoApprove: settings.autoApprove,
     showQrCode: settings.showQrCode,
+    allowPhotoUpload: settings.allowPhotoUpload,
     disabledBuiltInIds: settings.disabledBuiltInIds,
   });
   const [savingSettings, setSavingSettings] = useState(false);
@@ -149,6 +150,7 @@ export function AdminDashboard({
       musicTrack: settings.musicTrack,
       autoApprove: settings.autoApprove,
       showQrCode: settings.showQrCode,
+    allowPhotoUpload: settings.allowPhotoUpload,
       disabledBuiltInIds: settings.disabledBuiltInIds,
     });
   }, [settings]);
@@ -1053,6 +1055,24 @@ export function AdminDashboard({
                       </div>
                       <div className="text-xs text-slate-400 mt-0.5">
                         参加者はイベントの大型スクリーンのQRコードを直接読み取れます。
+                      </div>
+                    </div>
+                  </label>
+                  <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-800 bg-slate-950/50 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftSettings.allowPhotoUpload}
+                      onChange={(e) =>
+                        setDraftSettings((s) => ({ ...s, allowPhotoUpload: e.target.checked }))
+                      }
+                      className="mt-0.5 w-4 h-4 accent-amber-300"
+                    />
+                    <div>
+                      <div className="text-sm font-medium text-slate-100">
+                        写真の送信を許可（自撮り）
+                      </div>
+                      <div className="text-xs text-slate-400 mt-0.5">
+                        オンにすると、参加者は写真を撮影・アップロードして送れます。初期値はオフです。
                       </div>
                     </div>
                   </label>

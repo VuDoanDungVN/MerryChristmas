@@ -21,10 +21,11 @@ export const ENTRANCES: Array<{ id: Entrance; label: string; emoji: string }> = 
   { id: 'fireworks', label: '花火', emoji: '🎆' },
 ];
 
-export const FRAMES: Array<{ id: FrameId; label: string; corner: string }> = [
+/** Every frame id (including the legacy frameless 'none', kept for wishes sent before it was removed). */
+export const ALL_FRAMES: Array<{ id: FrameId; label: string; corner: string }> = [
   { id: 'none', label: 'なし', corner: '' },
-  { id: 'candy', label: 'キャンディ', corner: '🍭' },
   { id: 'snow', label: '雪', corner: '❄️' },
+  { id: 'candy', label: 'キャンディ', corner: '🍭' },
   { id: 'star', label: '星', corner: '⭐' },
   { id: 'holly', label: 'ヒイラギ', corner: '🌿' },
   { id: 'gold', label: 'ゴールド', corner: '✨' },
@@ -35,9 +36,11 @@ export const FRAMES: Array<{ id: FrameId; label: string; corner: string }> = [
   { id: 'bell', label: 'ベル', corner: '🔔' },
   { id: 'aurora', label: 'オーロラ', corner: '🌙' },
 ];
+/** Frames guests can pick (no frameless option; 雪 first and the default). */
+export const FRAMES = ALL_FRAMES.filter((f) => f.id !== 'none');
 
 export const isEntrance = (v: unknown): v is Entrance => v === 'zoom' || v === 'drop' || v === 'fireworks';
-export const isFrame = (v: unknown): v is FrameId => typeof v === 'string' && FRAMES.some((f) => f.id === v);
+export const isFrame = (v: unknown): v is FrameId => typeof v === 'string' && ALL_FRAMES.some((f) => f.id === v);
 
 const CARD_BG = '#26421f';
 

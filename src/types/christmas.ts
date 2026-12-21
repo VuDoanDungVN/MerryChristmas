@@ -76,6 +76,8 @@ export interface StageSettings {
   musicTrack: MusicTrackId;
   autoApprove: boolean;
   showQrCode: boolean;
+  /** Let guests send a photo (自撮りで作る). Off by default. */
+  allowPhotoUpload: boolean;
   disabledBuiltInIds: string[];
   updatedAt: Timestamp | null;
 }
@@ -201,6 +203,7 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   musicTrack: 'jingle-bells',
   autoApprove: false,
   showQrCode: true,
+  allowPhotoUpload: false,
   disabledBuiltInIds: [],
   updatedAt: null,
 };

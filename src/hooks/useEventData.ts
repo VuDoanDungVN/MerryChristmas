@@ -326,6 +326,7 @@ export async function saveStageSettings(next: Omit<StageSettings, 'updatedAt'>) 
     musicTrack: next.musicTrack,
     autoApprove: true,
     showQrCode: Boolean(next.showQrCode),
+    allowPhotoUpload: Boolean(next.allowPhotoUpload),
     disabledBuiltInIds: next.disabledBuiltInIds.slice(0, VALIDATION_LIMITS.DISABLED_BUILT_IN_MAX),
     updatedAt: serverTimestamp(),
   };

@@ -108,3 +108,186 @@
 .theme-light .bg-black\/30 {
   background-color: rgba(26, 38, 31, 0.09);
 }
+
+/* ---------- Frame effects (wish on the big screen): see components/FrameFx.tsx ---------- */
+@property --fx-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --fx-r { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+
+.fx-root { position: absolute; inset: 0; pointer-events: none; }
+.fx-clip { position: absolute; inset: 0; overflow: hidden; }
+.fx-ringbox {
+  position: absolute;
+  inset: calc(var(--bw) * -1);
+  border-radius: var(--rr);
+  padding: var(--bw);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+/* berries sit on the border, so they are outside the ring mask: drawn by a sibling instead */
+.fx-ringbox > * { position: absolute; inset: 0; }
+
+/* a bright stroke is drawn once around the border when the wish appears */
+.fx-draw {
+  background: conic-gradient(from -90deg, #fff var(--fx-r), transparent var(--fx-r));
+  filter: drop-shadow(0 0 8px var(--fx-glow));
+  animation: fx-draw 1.3s ease-in-out var(--fx-delay) both;
+}
+@keyframes fx-draw {
+  0% { --fx-r: 0%; opacity: 1; }
+  65% { --fx-r: 100%; opacity: 1; }
+  100% { --fx-r: 100%; opacity: 0; }
+}
+
+.fx-loop { animation-delay: calc(var(--fx-delay) + 1.2s); opacity: 0; }
+@keyframes fx-in { to { opacity: 1; } }
+@keyframes fx-spin { to { --fx-a: 360deg; } }
+.fx-loop-glint {
+  background: conic-gradient(from var(--fx-a), transparent 0 62%, var(--fx-glint) 78%, transparent 90% 100%);
+  animation: fx-in 0.4s ease-out calc(var(--fx-delay) + 1.2s) forwards, fx-spin 2.6s linear calc(var(--fx-delay) + 1.2s) infinite;
+}
+.fx-loop-aurora {
+  background: conic-gradient(from var(--fx-a), #6ee7f9, #a78bfa, #f472b6, #6ee7f9);
+  animation: fx-in 0.6s ease-out calc(var(--fx-delay) + 1.2s) forwards, fx-spin 5s linear calc(var(--fx-delay) + 1.2s) infinite;
+}
+.fx-loop-stripes {
+  background: repeating-linear-gradient(45deg, #e5493b 0 12px, #fff 12px 24px);
+  background-size: 33.94px 33.94px;
+  animation: fx-in 0.4s ease-out calc(var(--fx-delay) + 1.2s) forwards, fx-stripes 1.1s linear calc(var(--fx-delay) + 1.2s) infinite;
+}
+@keyframes fx-stripes { to { background-position: 33.94px 0; } }
+/* fairy lights: dots circle round the border while their colours cycle */
+.fx-loop-dots {
+  border: var(--bw) dotted #ff4d4d;
+  border-radius: var(--rr);
+  -webkit-mask-image: conic-gradient(from var(--fx-a), #000 0 16%, rgba(0, 0, 0, 0.25) 30% 100%);
+  mask-image: conic-gradient(from var(--fx-a), #000 0 16%, rgba(0, 0, 0, 0.25) 30% 100%);
+  animation: fx-in 0.4s ease-out calc(var(--fx-delay) + 1.2s) forwards,
+    fx-spin 2.4s linear calc(var(--fx-delay) + 1.2s) infinite,
+    fx-hue 4s linear calc(var(--fx-delay) + 1.2s) infinite;
+}
+@keyframes fx-hue { to { filter: hue-rotate(360deg) saturate(1.5); } }
+
+/* breathing glow around the card (the colour comes from the frame) */
+.fx-pulse { animation: fx-glow 2.6s ease-in-out calc(var(--fx-delay) + 1s) infinite; }
+@keyframes fx-glow {
+  0%, 100% { }
+  50% { box-shadow: 0 0 40px 8px var(--fx-glow); }
+}
+
+.fx-sheen {
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  width: 38%;
+  left: -50%;
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, 0.35) 50%, transparent 100%);
+  transform: skewX(-18deg);
+  animation: fx-sheen 2.8s ease-in-out calc(var(--fx-delay) + 0.9s) infinite;
+}
+@keyframes fx-sheen { 0% { left: -50%; } 55%, 100% { left: 130%; } }
+
+.fx-fall {
+  position: absolute;
+  top: 0;
+  border-radius: 50%;
+  opacity: 0;
+  animation: fx-fall 4s linear infinite;
+  animation-fill-mode: backwards;
+}
+@keyframes fx-fall {
+  0% { transform: translate(0, -15%); opacity: 0; }
+  15% { opacity: 0.95; }
+  100% { transform: translate(var(--dx, 0), 112%); opacity: 0; }
+}
+.fx-dust {
+  position: absolute;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #ffe27a 45%, rgba(255, 226, 122, 0) 75%);
+  opacity: 0;
+  animation: fx-dust 2.6s ease-in-out infinite;
+}
+@keyframes fx-dust { 0%, 100% { opacity: 0; transform: scale(0.3); } 50% { opacity: 1; transform: scale(1.3); } }
+
+.fx-berry {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: 0;
+  inset: auto;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffb3b3, #e5303c 60%, #a01220);
+  box-shadow: 0 0 6px #ff4d5a;
+  opacity: 0;
+  animation: fx-berry 2.2s ease-in-out infinite;
+}
+@keyframes fx-berry { 0%, 100% { opacity: 0.5; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.35); } }
+
+/* corner emoji: pop in one after another, then a loop that fits the frame */
+.fx-corner { opacity: 0; }
+.fx-corner-sway { animation: fx-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) calc(var(--fx-delay) + 0.2s + var(--i) * 0.12s) both, fx-sway 2.4s ease-in-out calc(var(--fx-delay) + 1.4s + var(--i) * 0.2s) infinite; }
+.fx-corner-twinkle { animation: fx-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) calc(var(--fx-delay) + 0.2s + var(--i) * 0.12s) both, fx-twinkle 1.5s ease-in-out calc(var(--fx-delay) + 1.4s + var(--i) * 0.3s) infinite; }
+.fx-corner-spin { animation: fx-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) calc(var(--fx-delay) + 0.2s + var(--i) * 0.12s) both, fx-turn 6s linear calc(var(--fx-delay) + 1.4s) infinite; }
+.fx-corner-bell { animation: fx-ding 0.9s ease-out calc(var(--fx-delay) + 0.2s + var(--i) * 0.12s) both, fx-bell 2.6s ease-in-out calc(var(--fx-delay) + 1.4s + var(--i) * 0.25s) infinite; }
+@keyframes fx-pop { 0% { opacity: 0; transform: scale(0) rotate(-40deg); } 100% { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes fx-ding { 0% { opacity: 0; transform: scale(0.2); } 30% { opacity: 1; transform: scale(1.4) rotate(-25deg); } 55% { transform: scale(1) rotate(20deg); } 100% { opacity: 1; transform: scale(1) rotate(0); } }
+@keyframes fx-sway { 0%, 100% { opacity: 1; transform: rotate(-9deg); } 50% { opacity: 1; transform: rotate(9deg); } }
+@keyframes fx-twinkle { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.55; transform: scale(0.8) rotate(12deg); } }
+@keyframes fx-turn { from { opacity: 1; transform: rotate(0); } to { opacity: 1; transform: rotate(360deg); } }
+@keyframes fx-bell { 0%, 55%, 100% { opacity: 1; transform: rotate(0); } 62% { opacity: 1; transform: rotate(-24deg); } 70% { opacity: 1; transform: rotate(20deg); } 78% { opacity: 1; transform: rotate(-12deg); } 86% { opacity: 1; transform: rotate(7deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .fx-root { display: none; }
+  .fx-card, .fx-pulse { animation: none !important; }
+  .fx-corner { animation: none !important; opacity: 1; }
+}
+
+/* ---------- Christmas QR (main screen) ---------- */
+.xq-lights {
+  position: absolute;
+  border-style: dotted;
+  border-color: #ff4d4d;
+  box-shadow: 0 0 14px rgba(255, 226, 122, 0.55);
+  animation: fx-hue 5s linear infinite, xq-blink 1.6s ease-in-out infinite;
+}
+@keyframes xq-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+.xq-glow {
+  position: absolute;
+  animation: xq-glow 3s ease-in-out infinite;
+}
+@keyframes xq-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 226, 122, 0); } 50% { box-shadow: 0 0 26px 6px rgba(255, 226, 122, 0.55); } }
+.xq-bow { transform-origin: 50% 90%; animation: xq-sway 3.2s ease-in-out infinite; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.35)); }
+.xq-holly { filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35)); animation: xq-sway 3.8s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes xq-sway { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+.xq-flake { animation: fx-twinkle 2.2s ease-in-out infinite; filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.8)); }
+.xq-banner {
+  position: relative;
+  background: linear-gradient(180deg, #e0384a, #b81c2c);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 50%, 100% 100%, 0 100%, 10px 50%);
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+@media (prefers-reduced-motion: reduce) {
+  .xq-lights, .xq-glow, .xq-bow, .xq-holly, .xq-flake { animation: none; }
+}
+
+/* ranking panel logo badge */
+.rp-hat { transform-origin: 80% 90%; transform: rotate(-16deg); filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35)); animation: rp-hat 3.4s ease-in-out infinite; }
+@keyframes rp-hat { 0%, 100% { transform: rotate(-19deg); } 50% { transform: rotate(-12deg); } }
+.rp-holly { filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35)); }
+.rp-spark { animation: fx-dust 2.4s ease-in-out infinite; opacity: 0; text-shadow: 0 0 8px rgba(255, 226, 122, 0.9); }
+@media (prefers-reduced-motion: reduce) { .rp-hat, .rp-spark { animation: none; opacity: 1; } }
+
+/* Submit page: the icon on show sways gently, and pops when the random spin lands on it */
+.ms-sway { animation: ms-sway 3.4s ease-in-out infinite; transform-origin: 50% 60%; }
+@keyframes ms-sway { 0%, 100% { transform: rotate(-3.5deg) translateY(0); } 50% { transform: rotate(3.5deg) translateY(-4px); } }
+.ms-pop { animation: ms-pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+@keyframes ms-pop { 0% { transform: scale(0.7); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ms-sway, .ms-pop { animation: none; } }
+
+/* Halo behind the icon that the random spin landed on */
+.ms-glow { animation: ms-glow-in 0.7s ease-out both, ms-glow-pulse 3s ease-in-out 0.7s infinite; }
+@keyframes ms-glow-in { from { opacity: 0; transform: scale(0.5); } to { opacity: 1; transform: scale(1); } }
+@keyframes ms-glow-pulse { 0%, 100% { opacity: 0.85; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.04); } }
+@media (prefers-reduced-motion: reduce) { .ms-glow { animation: none; } }

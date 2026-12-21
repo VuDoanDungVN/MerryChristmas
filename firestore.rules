@@ -159,6 +159,7 @@ service cloud.firestore {
         'musicTrack',
         'autoApprove',
         'showQrCode',
+        'allowPhotoUpload',
         'disabledBuiltInIds',
         'updatedAt'
       ]) &&
@@ -175,6 +176,7 @@ service cloud.firestore {
       data.musicTrack in ['jingle-bells', 'silent-night', 'we-wish-you', 'deck-the-halls'] &&
       data.autoApprove is bool &&
       data.showQrCode is bool &&
+      (!('allowPhotoUpload' in data) || data.allowPhotoUpload is bool) &&
       isValidDisabledBuiltInIds(data.disabledBuiltInIds) &&
       data.updatedAt is timestamp;
     }
