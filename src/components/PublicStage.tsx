@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Maximize2, Minimize2, Minus, Plus, QrCode, Rabbit, Turtle, Settings, Volume2, VolumeX } from 'lucide-react';
 import { festiveAudio } from '../lib/christmasAudio';
@@ -221,6 +221,58 @@ function wishMessageStyle(message: string, vmin: number): React.CSSProperties {
   const len = message.length;
   const factor = len <= 28 ? 1 : len <= 60 ? 0.82 : len <= 100 ? 0.66 : 0.54;
   return { fontSize: Math.max(18, vmin * 0.075 * factor), lineHeight: 1.25 };
+}
+
+/**
+ * Message text that never runs past `lines` lines (default 2): it starts at `fontSize` and shrinks until it fits,
+ * so a long wish gets smaller letters instead of a taller card that breaks the frame.
+ */
+export function FitMessage({
+  text,
+  fontSize,
+  lines = 2,
+  className,
+}: {
+  text: string;
+  fontSize: number;
+  lines?: number;
+  className?: string;
+}) {
+  const ref = useRef<HTMLParagraphElement | null>(null);
+  const [fs, setFs] = useState(fontSize);
+  // Guest line breaks are kept only while they fit; more breaks than `lines` are read as spaces.
+  const shown = text.trim().split(/\n/).length > lines ? text.replace(/\s*\n+\s*/g, ' ') : text;
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const LH = 1.25;
+    let f = fontSize;
+    el.style.fontSize = `${f}px`;
+    let guard = 0;
+    // offsetHeight is layout height, so it ignores the entrance animation's scale transform
+    while (el.offsetHeight > f * LH * lines + 1 && f > 7 && guard++ < 80) {
+      f = Math.max(7, f * 0.94);
+      el.style.fontSize = `${f}px`;
+    }
+    setFs(f);
+  }, [shown, fontSize, lines]);
+  return (
+    <p
+      ref={ref}
+      className={className}
+      style={{
+        fontSize: fs,
+        lineHeight: 1.25,
+        maxWidth: '100%',
+        overflowWrap: 'anywhere',
+        overflow: 'hidden',
+        maxHeight: `calc(${lines * 1.25}em + 3px)`,
+        ...MESSAGE_WHITESPACE,
+      }}
+    >
+      {shown}
+    </p>
+  );
 }
 
 export function PublicStage({
@@ -961,7 +1013,7 @@ export function PublicStage({
         .split('\n')
         .reduce((n, line) => n + Math.max(1, Math.ceil(line.length / Math.max(6, (burstCardW - 2 * burstPad) / (burstFont * 0.95)))), 0)
     : 1;
-  const burstBoxH = Math.max(Math.max(86, vmin * 0.16), burstLines * burstFont * 1.25 + 2 * burstPad);
+  const burstBoxH = Math.max(Math.max(86, vmin * 0.16), Math.min(2, burstLines) * burstFont * 1.25 + 2 * burstPad);
   const burstTotalH = burstStickerH + 46 + burstBoxH;
   const burstCy = Math.min(height * 0.48, Math.max(burstTotalH / 2 + lightsH * 0.5, height * 0.4));
   burstCenterRef.current = { x: width / 2, y: burstCy - burstTotalH / 2 + burstStickerH / 2 };
@@ -1226,9 +1278,11 @@ export function PublicStage({
                     filter: 'drop-shadow(0 10px 24px rgba(0,0,0,0.35))',
                   }}
                 >
-                  <p className={featured.wish.message.length > 100 ? '' : 'stage-script'} style={{ ...burstMsgStyle, ...MESSAGE_WHITESPACE }}>
-                    {featured.wish.message}
-                  </p>
+                  <FitMessage
+                    text={featured.wish.message}
+                    fontSize={burstFont}
+                    className={featured.wish.message.length > 100 ? '' : 'stage-script'}
+                  />
                 </FramedCard>
               </motion.div>
             </div>
@@ -1295,12 +1349,11 @@ export function PublicStage({
                     minHeight: Math.max(110, vmin * 0.22),
                   }}
                 >
-                  <p
+                  <FitMessage
+                    text={featured.wish.message}
+                    fontSize={Number(wishMessageStyle(featured.wish.message, vmin).fontSize) || 18}
                     className={featured.wish.message.length > 100 ? '' : 'stage-script'}
-                    style={{ ...wishMessageStyle(featured.wish.message, vmin), ...MESSAGE_WHITESPACE }}
-                  >
-                    {featured.wish.message}
-                  </p>
+                  />
                 </FramedCard>
                 <HeartButton
                   wish={featured.wish}
