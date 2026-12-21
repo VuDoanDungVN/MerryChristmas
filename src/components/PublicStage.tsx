@@ -30,9 +30,9 @@ interface PublicStageProps {
 // Random wishes: each one is shown for 5s, then the screen waits 10s before the next one.
 const FEATURE_MS = 5000;
 const IDLE_MS = 10000;
-const SCALE_KEY = 'noel-sticker-scale-v2';
-const SCALE_DEFAULT = 2;
-const SCALE_DEFAULT_MOBILE = 1; // phones: icons would otherwise swallow the small screen
+const SCALE_KEY = 'noel-sticker-scale-v3';
+const SCALE_DEFAULT = 0.8; // 80% on PC and phones
+const SCALE_DEFAULT_MOBILE = 0.8;
 const SCALE_MIN = 0.5;
 const SCALE_MAX = 2;
 const SCALE_STEP = 0.1;
