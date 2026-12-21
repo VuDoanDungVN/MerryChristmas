@@ -1,159 +1,227 @@
-# Noel Wish Wall — Tường lời chúc Giáng Sinh
+<div align="center">
 
-Ứng dụng web cho sự kiện Giáng Sinh (giao diện tiếng Nhật). Khách quét mã QR trên màn hình lớn, chọn một sticker, vẽ thêm nếu muốn, viết lời chúc rồi gửi. Lời chúc xuất hiện ngay giữa màn hình lớn, giữa những sticker đang trôi và va chạm nhau.
+<img src="docs/banner.svg" alt="Noel Wish Wall — メリークリスマス ＆ 新年あけましておめでとうございます 2027" width="100%">
 
-Bản đang chạy: https://merry-christmas.vudungit92.workers.dev
+# 🎄 Noel Wish Wall 🎆
 
-## Mục lục
+### ✨ メリークリスマス ＆ あけましておめでとうございます 2027 ✨
 
-- [Cách hoạt động](#cách-hoạt-động)
-- [Tính năng](#tính-năng)
-- [Công nghệ](#công-nghệ)
-- [Chạy trên máy](#chạy-trên-máy)
-- [Cấu hình Firebase](#cấu-hình-firebase)
-- [Triển khai lên Cloudflare](#triển-khai-lên-cloudflare)
-- [Cấu trúc thư mục](#cấu-trúc-thư-mục)
-- [Lệnh hữu ích](#lệnh-hữu-ích)
-- [Lưu ý và giới hạn](#lưu-ý-và-giới-hạn)
+**QRコードを読み取って、みんなの願いを大きなスクリーンに飾ろう。**
 
-## Cách hoạt động
+![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+![Firebase](https://img.shields.io/badge/Firestore-realtime-FFCA28?style=for-the-badge&logo=firebase&logoColor=black)
+![Tailwind](https://img.shields.io/badge/Tailwind-4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)
+![Cloudflare](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)
 
-| Địa chỉ | Dành cho | Nội dung |
+🎅 **[公開中のデモを見る](https://merry-christmas.vudungit92.workers.dev)** 🎅
+
+</div>
+
+<img src="docs/divider.svg" alt="" width="100%">
+
+## 🎁 目次
+
+| | |
+| --- | --- |
+| 🎄 [このアプリについて](#-このアプリについて) | 🔔 [主な機能](#-主な機能) |
+| 🛠️ [技術スタック](#️-技術スタック) | 💻 [ローカルで動かす](#-ローカルで動かす) |
+| 🔥 [Firebase の設定](#-firebase-の設定) | ☁️ [デプロイ](#️-デプロイ) |
+| 📁 [ディレクトリ構成](#-ディレクトリ構成) | ⚠️ [注意事項](#️-注意事項) |
+
+<img src="docs/divider.svg" alt="" width="100%">
+
+## 🎄 このアプリについて
+
+クリスマス（そして新年）のイベント向けウェブアプリです。参加者は大きなスクリーンに映る **QRコード** をスマホで読み取り、**ランダムで届いたアイコン** にお絵かきを加え、メッセージを添えて送信します。送られたメッセージは、漂うステッカーの真ん中に **プレゼントボックスから飛び出す演出** で登場します。
+
+<table>
+<tr>
+<td align="center" width="62%">
+<img src="docs/screen-main.jpg" alt="メイン画面" width="100%"><br>
+<sub>🖥️ <b>メイン画面</b>（<code>/</code>）— 物理演算で弾むステッカーと、ロゴ付きのクリスマスQR</sub>
+</td>
+<td align="center" width="38%">
+<img src="docs/screen-submit.jpg" alt="投稿画面" width="100%"><br>
+<sub>📱 <b>投稿画面</b>（<code>/?mode=submit</code>）— ランダムで届いたアイコンに光の輪</sub>
+</td>
+</tr>
+</table>
+
+### 🗺️ 画面とURL
+
+| URL | 対象 | 内容 |
 | --- | --- | --- |
-| `/` | Màn hình lớn của ban tổ chức | Màn hình chính: sticker trôi, lời chúc, mã QR, nhạc |
-| `/?mode=submit` | Khách (đây là link trong mã QR) | Chỉ có form gửi lời chúc |
-| `/?mode=admin` | Ban tổ chức | Quản lý lời chúc, biểu tượng, cài đặt, nhạc |
+| `/` | 🖥️ 会場の大型スクリーン | ステッカー、メッセージ、QRコード、ランキング、BGM |
+| `/?mode=submit` | 📱 参加者（QRコードのリンク先） | メッセージ投稿フォームだけ |
+| `/?mode=vote` | 📱 参加者 | 投稿一覧（20件ずつ）と投票 |
+| `/?mode=admin` | 🧑‍💼 運営 | メッセージ・アイコン・設定・BGMの管理 |
 
-Không có đăng nhập và không có bước duyệt: lời chúc gửi lên là hiện ngay. Dữ liệu nằm trong Firestore và cập nhật theo thời gian thực.
+ログインや承認のステップはありません。投稿したメッセージはすぐに表示されます。データは Firestore に保存され、リアルタイムで反映されます。
 
-## Tính năng
+<img src="docs/divider.svg" alt="" width="100%">
 
-### Màn hình chính (`/`)
+## 🔔 主な機能
 
-- Nền xanh có dây đèn, rừng thông và tuyết rơi, co giãn theo mọi kích thước màn hình.
-- Các sticker chuyển động theo vật lý: nảy khỏi khung hình, nảy khỏi mã QR và nảy vào nhau.
-- Mã QR nằm giữa phía dưới.
-- **Lời chúc mới gửi** hiện ngay: sticker và lời chúc phóng to nổi lên giữa màn hình trong 5 giây, các icon ở đó dạt sang hai bên, kèm pháo hoa, tuyết tung hoặc cả hai (chọn ngẫu nhiên). Sau đó sticker hạ xuống đúng chỗ đó và tiếp tục trôi. Nhiều lời chúc gửi cùng lúc sẽ xếp hàng.
-- **Luân phiên ngẫu nhiên:** mỗi lời chúc hiện 5 giây, giữa hai lời cách nhau 10 giây, không lặp liền kề, lời được ghim có xác suất gấp đôi. Bấm vào một sticker để xem lời chúc của nó. Chỉnh nhịp bằng `FEATURE_MS` và `IDLE_MS` trong [PublicStage.tsx](src/components/PublicStage.tsx).
-- **Hình mẫu nhường chỗ lời chúc thật:** có 21 sticker mẫu. Mỗi lời chúc thật hạ xuống thì một sticker mẫu mờ dần rồi biến mất, theo thứ tự trộn cố định (mọi màn hình giống nhau). Từ 21 lời chúc trở lên chỉ còn hình của người dùng thật.
-- Hiển thị tối đa **500** lời chúc cùng lúc (`MAX_WISHES`), icon tự nhỏ lại khi nhiều hình. Va chạm dùng lưới không gian nên vẫn mượt.
-- Điều khiển bằng cụm nút mờ ở góc (di chuột vào để thấy rõ) hoặc phím tắt:
+### 🖥️ メイン画面（`/`）
 
-  | Thao tác | Phím tắt |
+- 🌲 **クリスマスの背景**：イルミネーション、もみの森、降りしきる雪。どの画面サイズにも対応します。
+- ⚽ **物理演算**：ステッカーは画面の端、QRコード（ロゴ込み）、ほかのステッカーにぶつかって弾みます。
+- 🎁 **新しいメッセージの登場演出**：ギフトボックスが拡大して弾み、ふたが開いて光があふれ、ユーザーのステッカーとメッセージが現れます（約5秒表示）。まわりのアイコンは左右に押し広げられます。複数同時に届いた場合は順番待ちになります。
+- 🖼️ **メッセージフレーム**：投稿者が選んだ11種類のフレームごとに、光の点滅などのテーマ演出が付きます。改行も入力どおりに表示されます。
+- ✨ **きらめき**：表示中のアイコンのまわりに星がまたたき、アイコンはゆっくり揺れます。
+- 🔀 **ランダム表示**：メッセージを5秒ずつ、間隔10秒でランダムに紹介します（連続の重複なし、ピン留めは出やすい）。ステッカーをクリックするとそのメッセージを表示します。
+- 🏆 **ランキング**：左側のドロワーに、❤ の多い **Top 10** を表示します。閉じた状態が40秒続くと、20秒間だけ横にスライドして開きます。中には投票ページへのQRコードもあります。
+- 📲 **クリスマス仕様のQRコード**：キャンディケーン風の枠、イルミネーション、ヒイラギ、リボンのバナーで飾り、**会社ロゴ**を上に載せています（読み取りには影響しません）。
+- ⏰ **クリスマスカウントダウン**：12/25 0:00 に花火・雪・「メリークリスマス!」とJingle Bellsで祝います（`?countdown=20` でテスト可能）。
+- 🎨 **カラーテーマ ×4 / メッセージカードのスタイル ×3**：管理画面から切り替えます（`?theme=<id>` `?cardStyle=<id>` でプレビュー）。
+- 🔊 **BGM**：管理画面で取り込んだ曲を順番に再生し、最後まで行ったら最初に戻ります。
+- ⌨️ **操作**：画面隅のボタンまたはキーボード。
+
+  | 操作 | キー |
   | --- | --- |
-  | Phóng to / thu nhỏ icon (50%–200%, mặc định 200%) | `+` / `-` |
-  | Nhanh hơn / chậm lại (20%–400%, mặc định 20%) | `]` / `[` |
-  | Bật tắt nhạc, toàn màn hình, sang trang gửi, sang trang quản trị | các nút ở góc |
+  | アイコンの拡大 / 縮小（50%–200%） | `+` / `-` |
+  | 速く / 遅く（20%–400%） | `]` / `[` |
 
-  Kích thước và tốc độ được lưu theo từng trình duyệt (localStorage).
+### 📱 投稿画面（`/?mode=submit`）
 
-### Trang gửi lời chúc (`/?mode=submit`)
+1. 🎲 **ランダムでアイコンを受け取る**：アイコンは自分では選べません。**ランダム** ボタンを押すと、アイコンが速く→ゆっくり回転して、最後に1つに決まります（同じアイコンばかりになるのを防ぐため）。決まったアイコンの後ろには光の輪が広がります。
+2. 🖌️ **ブラシ**：決まったアイコンに直接お絵かき（8色＋自由色、3種類の太さ、元に戻す／全消し）。描かなくても送れます。
+3. ✍️ **お名前とメッセージ**：改行もそのまま表示されます。
+4. 🖼️ **メッセージのフレーム**：11種類（雪・キャンディ・星・ヒイラギ・ゴールド・イルミ・リボン・リース・クッキー・ベル・オーロラ）。初期値は **雪** です。
+5. 🎆 **登場の演出**：ズーム / 空から / 花火。
+6. 🎉 **送信後**：紙吹雪、思い出の画像（1080×1350）の保存・共有、そして **「メッセージに投票しますか？」** のポップアップ。「はい」で投票ページへ移動します。
 
-- Dạng slide: mỗi lúc chỉ hiện một sticker lớn, vuốt trái/phải (hoặc bấm mũi tên) để chọn trong 21 hình có sẵn và các biểu tượng tùy chỉnh.
-- **Brush (ブラシ):** vẽ trực tiếp lên sticker, có 8 màu và bảng chọn màu tự do, 3 độ dày, hoàn tác và xóa hết. Không vẽ cũng được. Khi bật Brush thì không vuốt được (để khỏi nhầm với nét vẽ), hãy dùng mũi tên hoặc tắt Brush.
-- **Tự chụp ảnh (自撮りで作る):** đồng ý điều khoản riêng tư, mở camera với khung oval để ướm mặt, bấm chụp (ảnh chỉ lấy phần trong khung oval, nền trong suốt). Sau đó vuốt chọn 1 trong **24 lựa chọn** (không bắt buộc: mặc định là **衣装なし**, chỉ có khuôn mặt): 10 trang phục SVG vẽ tay dạng cute có viền (ông già Noel, tuần lộc, người tuyết, elf, bà Noel, bánh gừng, thiên thần, cây thông, chim cánh cụt, hộp quà) + 13 trang phục ghép từ sticker mẫu (ông già Noel, tuần lộc, người tuyết, chim cánh cụt, ngôi sao, bánh gừng, mũ Noel, mũ len, hộp quà, cốc cacao…) rồi nhập tên, lời chúc và gửi. Ảnh mặt ghép trang phục hiện trên màn hình chính như một sticker. Camera cần HTTPS (localhost cũng được); không có camera thì chọn ảnh từ máy. Trang phục là SVG trong [costumes.ts](src/lib/costumes.ts).
-- Khi gửi, sticker và nét vẽ được ghép thành một ảnh **nền trong suốt** (lưu ở trường `imageData`). Màn hình chính hiển thị đúng ảnh đó. Không vẽ thì dùng sticker gốc.
-- Trang này chỉ có form: không có liên kết sang màn hình chính hay trang quản trị, và không tải danh sách lời chúc. Sau khi gửi có nút quay lại màn hình nhập.
+> 📷 **自撮り機能（自撮りで作る）**：写真の送信は **初期状態ではオフ** です。管理画面の「写真の送信を許可（自撮り）」をオンにすると、投稿画面にタブが現れます。カメラの楕円ガイドで撮影（または写真を選択）し、24種類の衣装（SVG・ステッカー合成・衣装なし）から選べます。カメラには HTTPS（または localhost）が必要です。
 
-### Trang quản trị (`/?mode=admin`)
+### 🗳️ 投票ページ（`/?mode=vote`）
 
-- Xem, ghim, xóa lời chúc; đăng nhanh lời chúc của ban tổ chức.
-- Quản lý biểu tượng tùy chỉnh (SVG hoặc ảnh), bật tắt từng sticker mẫu.
-- Tùy chỉnh màn hình: tiêu đề, chủ đề màu, tuyết, hiển thị QR.
-- In áp phích QR.
-- **Nhạc nền tự import:** bấm 曲を追加 để chọn một hoặc nhiều file nhạc (mp3, m4a, wav, ogg, flac; tối đa 60 MB mỗi file). Màn hình chính tự phát lần lượt theo thứ tự trong danh sách (đổi thứ tự bằng mũi tên, xóa bằng thùng rác), hết bài cuối thì quay lại bài đầu và lặp mãi. Chưa có bài nào thì dùng nhạc tổng hợp có sẵn.
+- 投稿者名の **前方一致検索**、**20件ずつ** のページ送信。余計なAPI呼び出しをしないよう、ページごとにキャッシュしています。
+- ❤ 投票は **1台につき2回まで**（1メッセージにつき1回）。投票できなくなっても一覧は読めます。
+- 端末の識別はブラウザの localStorage で行うため、運営向けの厳密な不正対策ではなく、イベント用の目安です。
 
-## Công nghệ
+### 🧑‍💼 管理画面（`/?mode=admin`）
 
-React 19, TypeScript, Vite 8, Tailwind CSS 4, Firebase Firestore (không dùng Authentication), `motion`, `qrcode.react`, `lucide-react`. Triển khai bằng Cloudflare Workers (Static Assets).
+- メッセージの確認・ピン留め・削除、運営からのクイック投稿。
+- カスタムアイコン（SVG / 画像）の追加と、標準ステッカーのオン・オフ。
+- 表示設定：タイトル、カラーテーマ、メッセージカードのスタイル、雪の量、動きの速さ、QRコードの表示、**写真の送信（初期値オフ）**。
+- QRコードのポスター印刷、BGMの取り込み（mp3 / m4a / wav / ogg / flac、1ファイル60MBまで）と並べ替え。
 
-## Chạy trên máy
+<img src="docs/divider.svg" alt="" width="100%">
 
-Cần Node.js 20 trở lên.
+## 🛠️ 技術スタック
+
+React 19 ・ TypeScript ・ Vite 8 ・ Tailwind CSS 4 ・ Firebase Firestore（Authentication は未使用） ・ `motion` ・ `qrcode.react` ・ `lucide-react`
+
+## 💻 ローカルで動かす
+
+Node.js 20 以上が必要です。
 
 ```bash
 npm install --legacy-peer-deps
 npm run dev
 ```
 
-`npm install` thường lỗi xung đột peer dependency giữa Vite 8 và esbuild, nên cần cờ `--legacy-peer-deps`. Mở `http://localhost:3000` (nếu cổng bận, Vite tự chọn cổng khác).
+> Vite 8 と esbuild の peer dependency が競合するため `--legacy-peer-deps` が必要です。`http://localhost:3000` を開いてください。
 
-### Mã QR khi chạy trên máy
+### 📲 スマホからQRコードを試すとき
 
-Mã QR chứa địa chỉ trang gửi lời chúc. Điện thoại không mở được `localhost`, nên cần địa chỉ mạng LAN. Tạo file `.env.local`:
+スマホは `localhost` を開けないため、`.env.local` にPCのLAN内アドレスを書きます。
 
 ```env
 VITE_PUBLIC_URL="http://192.168.x.x:3000"
 ```
 
-Thay bằng IP máy tính và đúng cổng đang chạy. Điện thoại phải cùng Wi-Fi và tường lửa phải mở cổng đó. Nếu để trống, QR dùng địa chỉ đang mở trang. File `.env.local` không được đưa lên git.
+スマホを同じWi-Fiにつなぎ、ファイアウォールでそのポートを許可してください。空のままなら、開いているページのアドレスがQRコードになります。`.env.local` は git に含まれません。
 
-## Cấu hình Firebase
+## 🔥 Firebase の設定
 
-Dự án dùng Firestore, cấu hình trong [firebase-applet-config.json](firebase-applet-config.json) (gồm project ID, database ID và khóa web của Firebase; khóa web không phải bí mật, an toàn dựa vào rules). Muốn dùng project của bạn, thay các giá trị trong file đó.
+設定は [firebase-applet-config.json](firebase-applet-config.json) にあります（プロジェクトID・データベースID・Web用キー。Web用キーは秘密情報ではなく、安全性はルールで守ります）。自分のプロジェクトを使うときは、この値を差し替えてください。
 
-Quy tắc bảo mật nằm ở [firestore.rules](firestore.rules). Mỗi lần sửa file này cần dán lại vào Firebase Console, mục Firestore Database, Rules, rồi bấm **Publish**. Chú ý chọn đúng database trong `firestoreDatabaseId` của file cấu hình, không phải database `(default)`.
+セキュリティルールは [firestore.rules](firestore.rules) です。**変更するたびに** Firebase Console の「Firestore Database → ルール」に貼り付けて **公開** してください。`firestoreDatabaseId` で指定したデータベースを選ぶことに注意してください（`(default)` ではありません）。
 
-- Chưa Publish thì gửi lời chúc báo `Missing or insufficient permissions`.
-- Tính năng vẽ Brush và tự chụp ảnh cần rules mới nhất (có trường `imageData`). Nếu chưa Publish, trang gửi tự gửi lại lời chúc bằng sticker gốc, nét vẽ sẽ mất.
-- Rules hiện cho phép mọi người đọc và ghi lời chúc, biểu tượng, cài đặt, chỉ kiểm tra dữ liệu đúng dạng (xem [Lưu ý](#lưu-ý-và-giới-hạn)).
+| 状況 | 起こること |
+| --- | --- |
+| ルール未公開 | 投稿が `Missing or insufficient permissions` で失敗 |
+| 古いルール | フレーム・演出・❤ が保存されない（投稿自体は通常のステッカーで送られる） |
+| `allowPhotoUpload` が未反映 | 管理画面の設定が保存できない |
 
-Các collection:
+コレクション：`wishes`（メッセージ）／ `icons`（カスタムアイコン）／ `settings/main`（イベント設定）
 
-- `wishes`: lời chúc (tên, nội dung, sticker, ảnh vẽ `imageData` nếu có, ghim).
-- `icons`: biểu tượng tùy chỉnh do admin thêm.
-- `settings/main`: tiêu đề sự kiện, tốc độ, tuyết, nhạc, hiển thị QR.
+## ☁️ デプロイ
 
-## Triển khai lên Cloudflare
-
-Đăng nhập Wrangler một lần: `npx wrangler login`. Sau đó:
+### Cloudflare Workers（設定済み）
 
 ```bash
+npx wrangler login   # 初回のみ
 npm run deploy
 ```
 
-Lệnh này chạy [scripts/deploy.mjs](scripts/deploy.mjs): build Vite rồi `wrangler deploy` theo [wrangler.jsonc](wrangler.jsonc). Script đặt `VITE_PUBLIC_URL` về rỗng khi build, để mã QR dùng địa chỉ thật của trang thay vì IP mạng LAN trong `.env.local`.
+[scripts/deploy.mjs](scripts/deploy.mjs) が Vite のビルドと `wrangler deploy`（[wrangler.jsonc](wrangler.jsonc)）を実行します。ビルド時は `VITE_PUBLIC_URL` を空にし、QRコードが本番のアドレスを指すようにします。
 
-Muốn dùng tên miền riêng, thêm Custom Domain cho Worker `merry-christmas` trong Cloudflare Dashboard.
+### AWS Amplify Hosting（GitHub 連携）
 
-## Cấu trúc thư mục
+静的なSPAなので、Amplify Hosting だけで動きます。
+
+1. リポジトリのルートに `amplify.yml` を置きます。
+
+   ```yaml
+   version: 1
+   frontend:
+     phases:
+       preBuild:
+         commands:
+           - npm ci --legacy-peer-deps
+       build:
+         commands:
+           - npm run build
+     artifacts:
+       baseDirectory: dist
+       files:
+         - '**/*'
+     cache:
+       paths:
+         - node_modules/**/*
+   ```
+
+2. Amplify コンソールで **新しいアプリ → GitHub** を選び、このリポジトリの `main` ブランチを接続します（組織のリポジトリは、組織オーナーによる GitHub App の承認が必要です）。
+3. 「リライトとリダイレクト」に、SPA用のルール（`</^[^.]+$|\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|woff2|ttf|map|json|webp|mp3)$)([^.]+$)/>` → `/index.html`、種類は **200 (リライト)**）を追加します。
+4. 環境変数は不要です（`VITE_PUBLIC_URL` は空のまま）。独自ドメインを付けるとHTTPSが有効になり、カメラ機能も使えます。
+
+## 📁 ディレクトリ構成
 
 ```
-public/stickers/   21 sticker (webp, nền trong suốt)
-public/stage/      dây đèn, rừng thông, bông tuyết
-img/               ảnh thiết kế gốc dùng để tách sticker và nền
-src/components/    PublicStage (màn hình chính), MobileSubmitView (trang gửi),
-                   AdminDashboard, CelebrationCanvas (pháo hoa, tuyết),
-                   MusicLibraryPanel, StageBackdrop
-src/hooks/         useEventData: đọc và ghi Firestore
-src/lib/           sticker, Firebase, nhạc (musicLibrary, playlistPlayer), địa chỉ QR
+docs/              README用のバナー・区切り線・スクリーンショット
+public/stickers/   標準ステッカー21種（透過webp）
+public/stage/      イルミネーション、森、雪、会社ロゴ
+src/components/    PublicStage（メイン画面）, MobileSubmitView（投稿）, VoteView（投票）,
+                   RankingPanel, ChristmasQr, GiftBurst, FrameFx, AdminDashboard ほか
+src/hooks/         useEventData / useWishPages（Firestoreの読み書き・ページ送り）
+src/lib/           ステッカー、衣装、テーマ、フレーム、投票、QRアドレス
 scripts/           deploy.mjs
-firestore.rules    quy tắc bảo mật Firestore
-wrangler.jsonc     cấu hình Cloudflare Workers
+firestore.rules    Firestore セキュリティルール
 ```
 
-## Lệnh hữu ích
-
-| Lệnh | Việc làm |
+| コマンド | 内容 |
 | --- | --- |
-| `npm run dev` | chạy máy phát triển |
-| `npm run build` | build ra thư mục `dist` |
-| `npm run lint` | kiểm tra kiểu TypeScript |
-| `npm run deploy` | build và đưa lên Cloudflare |
+| `npm run dev` | 開発サーバー（ポート3000） |
+| `npm run build` | `dist` にビルド |
+| `npm run lint` | TypeScript の型チェック |
+| `npm run deploy` | ビルドして Cloudflare にデプロイ |
 
-## Lưu ý và giới hạn
+## ⚠️ 注意事項
 
-- **Không có đăng nhập.** Ai biết đường dẫn `/?mode=admin` đều xóa được lời chúc hoặc đổi cài đặt. Việc "khóa" màn hình chính với khách quét QR chỉ ở mức giao diện: link QR chỉ mở form gửi, nhưng ai tự gõ địa chỉ gốc `/` vẫn vào được. Nếu cần chặn thật, hãy đặt mật khẩu cho trang quản trị hoặc giới hạn quyền ghi trong rules.
-- **Nhạc lưu trong trình duyệt** (IndexedDB), không đồng bộ giữa các máy: phải import ở chính trình duyệt chạy màn hình chính. Trình duyệt chặn tự phát âm thanh khi vừa mở trang, nên lần đầu cần chạm hoặc bấm phím bất kỳ; đi từ trang quản trị sang màn hình chính bằng nút thì nhạc phát luôn.
-- Màn hình chính chỉ dựng 500 lời chúc mới nhất (cùng sticker mẫu còn lại). Lời cũ hơn vẫn xem được ở trang quản trị.
-- Các màn hình cùng kích thước và cùng danh sách lời chúc thấy cảnh sticker giống nhau, vì mô phỏng vật lý tính từ giờ hệ thống. Khi có lời chúc mới, đổi kích thước icon hoặc tốc độ, cảnh được dựng lại.
-- Dữ liệu cũ trong Firestore giữ nguyên ngôn ngữ lúc được gửi.
-- [firestore.rules.test.ts](firestore.rules.test.ts) còn viết theo quy tắc cũ (có quản trị viên), chưa cập nhật.
+- 🔓 **ログインがありません。** `/?mode=admin` のURLを知っている人は、メッセージの削除や設定変更ができます。また、投票の「1台2回まで」はブラウザ側の制限なので、悪意ある操作は防げません。厳密に守る場合は、管理画面にパスワードを付けるか、ルールで書き込み権限を絞ってください。
+- 🎵 **BGMはブラウザ内（IndexedDB）に保存されます。** 端末間では共有されないため、メイン画面を映すブラウザで取り込んでください。自動再生はブラウザに止められることがあり、初回は画面をタップするかキーを押す必要があります。
+- 🧮 メイン画面に描画するのは最新の **500件** までです。古いメッセージは管理画面で確認できます。
+- 🧪 [firestore.rules.test.ts](firestore.rules.test.ts) は旧ルール向けのままで、更新していません。
 
+<img src="docs/divider.svg" alt="" width="100%">
 
-## Hiệu ứng vui & tương tác (bổ sung)
+<div align="center">
 
-- Màn hình chính: tuyết dày dần theo số lời chúc; pháo hoa ở các mốc 10/25/50/100/150/200/300/400/500 lời chúc; chạm vào icon thì nảy + xoay + tiếng "ting"; thanh đếm ngược đến Giáng sinh (đúng 0 giờ ngày 25/12 có pháo hoa, tuyết, chữ "メリークリスマス!" và nhạc Jingle Bells; thử bằng `?countdown=20`); tiếng chuông riêng khi có lời chúc mới.
-- Người gửi chọn **kiểu xuất hiện** (ズーム / 空から / 花火) và **khung viền lời chúc** (なし / キャンディ / 雪 / 星). Sau khi gửi có confetti và nút **思い出の画像を保存** (xuất ảnh 1080×1350 hoặc mở chia sẻ).
-- Người xem bấm ❤ ở khung lời chúc đang hiển thị; lời chúc được nhiều tim sẽ to hơn (tối đa +40%).
-- Các trường mới của wish (`entrance`, `frame`, `hearts`) cần `firestore.rules` mới (đã cập nhật trong repo) — hãy publish lên Firebase Console. Chưa publish thì lời chúc vẫn gửi được nhưng mất kiểu/khung, và ❤ không được lưu.
+🎅 **Merry Christmas & Happy New Year 2027!** 🎆
+
+<sub>みなさまにとって、素敵な聖夜と、すばらしい新年になりますように。</sub>
+
+</div>
