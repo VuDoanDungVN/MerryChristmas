@@ -1,21 +1,23 @@
-import { useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Music, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Music, Trash2, Upload } from 'lucide-react';
 import {
-  addTrackByUrl,
+  addTracks,
   listTracks,
   moveTrack,
-  MusicUrlError,
   onMusicChanged,
   removeTrack,
   type StoredTrack,
 } from '../lib/musicLibrary';
 
+function formatSize(bytes: number) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 export function MusicLibraryPanel() {
   const [tracks, setTracks] = useState<StoredTrack[]>([]);
-  const [url, setUrl] = useState('');
-  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -28,23 +30,22 @@ export function MusicLibraryPanel() {
     };
   }, []);
 
-  const add = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!url.trim() || busy) return;
+  const onFiles = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
     setBusy(true);
     setNotice(null);
     try {
-      await addTrackByUrl(url, name);
-      setUrl('');
-      setName('');
-      setNotice({ text: '曲を追加しました。メイン画面を開いているすべての端末で再生されます。', error: false });
-    } catch (err) {
-      setNotice({
-        text: err instanceof MusicUrlError ? err.message : '追加できませんでした。権限と通信状況をご確認ください。',
-        error: true,
-      });
+      const { added, skipped, failed } = await addTracks(Array.from(list));
+      const parts: string[] = [];
+      if (added > 0) parts.push(`${added}曲を追加しました。`);
+      if (skipped.length > 0) parts.push(`対象外のファイル: ${skipped.join('、')}(音声ファイルで60MB以下のみ対応)`);
+      if (failed.length > 0) parts.push(`アップロードに失敗: ${failed.join('、')}(通信状況・ログイン状態・権限をご確認ください)`);
+      setNotice({ text: parts.join(' ') || '追加できる曲がありませんでした。', error: added === 0 });
+    } catch {
+      setNotice({ text: '追加できませんでした。通信状況をご確認ください。', error: true });
     } finally {
       setBusy(false);
+      if (inputRef.current) inputRef.current.value = '';
     }
   };
 
@@ -58,43 +59,34 @@ export function MusicLibraryPanel() {
 
   return (
     <div className="pt-2 space-y-3">
-      <div>
-        <div className="text-sm font-medium text-slate-100 flex items-center gap-2">
-          <Music className="w-4 h-4 text-amber-300" />
-          BGMのリンクを追加（Suno など）
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <div className="text-sm font-medium text-slate-100 flex items-center gap-2">
+            <Music className="w-4 h-4 text-amber-300" />
+            BGMをアップロード
+          </div>
+          <div className="text-xs text-slate-400 mt-0.5">
+            追加した曲はクラウド(Cloudflare R2)に保存され、メイン画面を開いたすべての端末で上から順に自動再生されます。最後まで流れたら最初に戻ってずっと繰り返します。曲がない場合は内蔵BGMを使います。
+          </div>
         </div>
-        <div className="text-xs text-slate-400 mt-0.5">
-          公開されている曲のリンクを貼ると、メイン画面を開いたすべての端末で上から順に自動再生され、最後まで流れたら最初に戻ってずっと繰り返します。曲がない場合は内蔵BGMを使います。
-        </div>
-      </div>
-
-      <form onSubmit={add} className="flex flex-col sm:flex-row gap-2">
-        <input
-          type="url"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://suno.com/song/…"
-          className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-800 bg-slate-950 text-xs text-slate-100"
-          aria-label="曲のリンク"
-        />
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={120}
-          placeholder="曲名（省略可）"
-          className="sm:w-44 px-3 py-2 rounded-lg border border-slate-800 bg-slate-950 text-xs text-slate-100"
-          aria-label="曲名"
-        />
         <button
-          type="submit"
-          disabled={busy || !url.trim()}
-          className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-300 text-slate-950 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+          type="button"
+          disabled={busy}
+          onClick={() => inputRef.current?.click()}
+          className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-300 text-slate-950 text-xs font-semibold disabled:opacity-50 cursor-pointer"
         >
-          <Plus className="w-3.5 h-3.5" />
-          {busy ? '確認中…' : '追加'}
+          <Upload className="w-3.5 h-3.5" />
+          {busy ? 'アップロード中…' : '曲を追加'}
         </button>
-      </form>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac"
+          multiple
+          className="hidden"
+          onChange={(e) => void onFiles(e.target.files)}
+        />
+      </div>
 
       {notice && <p className={`text-xs ${notice.error ? 'text-red-300' : 'text-amber-200'}`}>{notice.text}</p>}
 
@@ -110,12 +102,8 @@ export function MusicLibraryPanel() {
               className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-800 bg-slate-950/50"
             >
               <span className="w-5 text-xs tabular-nums text-slate-500">{i + 1}</span>
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm text-slate-100 truncate">{t.name}</span>
-                <a href={t.url} target="_blank" rel="noreferrer" className="block text-[11px] text-slate-500 truncate hover:text-slate-300">
-                  {t.url}
-                </a>
-              </span>
+              <span className="flex-1 min-w-0 text-sm text-slate-100 truncate">{t.name}</span>
+              <span className="text-[11px] text-slate-500 tabular-nums shrink-0">{formatSize(t.size)}</span>
               <button
                 type="button"
                 aria-label="上へ"
@@ -148,7 +136,7 @@ export function MusicLibraryPanel() {
       )}
 
       <p className="text-[11px] text-slate-500">
-        リンクは Firestore に保存されるだけで、音声ファイルはこのアプリでは保存しません。曲の公開設定やリンク先が変わると再生できなくなります。再生を始めるには、メイン画面を一度タップするか、音楽ボタンを押してください。
+        再生を始めるには、メイン画面を一度タップするか、音楽ボタンを押してください(ブラウザが自動再生を止めるため)。
       </p>
     </div>
   );

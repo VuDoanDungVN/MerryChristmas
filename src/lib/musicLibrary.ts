@@ -1,6 +1,10 @@
-// The shared music library: a list of public links (e.g. Suno songs) kept in Firestore (`music` collection).
-// Everybody reads the list live and streams each song straight from its link, so every screen that opens the
-// main screen plays the songs the admin set up. No files are stored by this app; only an admin can edit the list.
+// The shared music library.
+//
+//  - the list of songs (name, order, size) lives in Firestore (`music` collection): everybody reads it live,
+//    only an admin can change it;
+//  - the audio files live in Cloudflare R2, behind the Worker in worker/index.js (`/api/music/:id`):
+//    anyone can stream them, only an admin can upload / delete.
+// So every screen that opens the main screen plays the songs the admin set up.
 
 import {
   collection,
@@ -13,63 +17,35 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db } from './firebase';
 
 export interface StoredTrack {
   id: string;
   name: string;
   order: number;
-  /** Public address of the audio. */
+  size: number;
+  type: string;
+  /** Where the file is streamed from. */
   url: string;
 }
 
-const AUDIO_EXT = /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba)(\?.*)?$/i;
-
-export class MusicUrlError extends Error {}
+export const MAX_TRACK_BYTES = 60 * 1024 * 1024;
 
 /**
- * Turns what the admin pasted into an address that can be played.
- *  - a Suno song page (suno.com/song/<id>) -> its public audio file (cdn1.suno.ai/<id>.mp3)
- *  - a direct audio link (https://…/x.mp3) -> as it is
+ * Base address of the Worker that serves /api/music. Empty = same origin (the Cloudflare site itself).
+ * When the page is hosted elsewhere (e.g. AWS Amplify) set VITE_MUSIC_API_URL to the Cloudflare address.
+ * On localhost, fall back to the live Worker so the library can be tried in development.
  */
-export function normalizeMusicUrl(input: string): string {
-  const raw = input.trim();
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    throw new MusicUrlError('リンクの形式が正しくありません。');
+const API_BASE: string = (() => {
+  const configured = (import.meta.env.VITE_MUSIC_API_URL as string | undefined)?.trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  if (typeof window !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)) {
+    return 'https://merry-christmas.vudungit92.workers.dev';
   }
-  if (u.protocol !== 'https:') throw new MusicUrlError('https:// で始まるリンクを入力してください。');
-  const song = u.href.match(/(?:suno\.com|app\.suno\.ai)\/song\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
-  if (song) return `https://cdn1.suno.ai/${song[1].toLowerCase()}.mp3`;
-  if (/(^|\.)suno\.(com|ai)$/i.test(u.hostname) && !AUDIO_EXT.test(u.pathname)) {
-    throw new MusicUrlError('短縮リンク(/s/…)は使えません。Suno の曲ページのリンク(suno.com/song/…)を入力してください。');
-  }
-  if (!AUDIO_EXT.test(u.pathname) && !/(^|\.)suno\.ai$/i.test(u.hostname)) {
-    throw new MusicUrlError('音声ファイルのリンク(.mp3 など)か、Suno の曲ページのリンクを入力してください。');
-  }
-  return u.href;
-}
+  return '';
+})();
 
-/** Resolves if the browser can load the audio from this address (so a dead link is caught before it is saved). */
-function checkPlayable(url: string, timeoutMs = 10000): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const a = new Audio();
-    a.preload = 'metadata';
-    const done = (ok: boolean) => {
-      window.clearTimeout(timer);
-      a.removeAttribute('src');
-      a.load();
-      if (ok) resolve();
-      else reject(new MusicUrlError('このリンクの音声を読み込めません。公開されているか、リンクが正しいか確認してください。'));
-    };
-    const timer = window.setTimeout(() => done(false), timeoutMs);
-    a.addEventListener('loadedmetadata', () => done(true));
-    a.addEventListener('error', () => done(false));
-    a.src = url;
-  });
-}
+const trackUrl = (id: string) => `${API_BASE}/api/music/${id}`;
 
 // --- live list (one Firestore listener shared by everyone in this tab) ---
 
@@ -85,17 +61,17 @@ function ensureListening() {
   unsubscribe = onSnapshot(
     q,
     (snap) => {
-      tracks = snap.docs
-        .map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            name: String(data.name ?? ''),
-            order: typeof data.order === 'number' ? data.order : 0,
-            url: String(data.url ?? ''),
-          };
-        })
-        .filter((t) => t.url.startsWith('https://'));
+      tracks = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          name: String(data.name ?? ''),
+          order: typeof data.order === 'number' ? data.order : 0,
+          size: typeof data.size === 'number' ? data.size : 0,
+          type: String(data.type ?? 'audio/mpeg'),
+          url: trackUrl(d.id),
+        };
+      });
       ready = true;
       readyWaiters.splice(0).forEach((fn) => fn());
       listeners.forEach((cb) => cb());
@@ -125,25 +101,77 @@ export async function listTracks(): Promise<StoredTrack[]> {
 
 // --- admin actions ---
 
-/** Adds a song by its public link. Throws MusicUrlError with a Japanese message when the link cannot be used. */
-export async function addTrackByUrl(input: string, name: string): Promise<void> {
-  const url = normalizeMusicUrl(input);
+async function authHeader(): Promise<Record<string, string>> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('not signed in');
+  return { Authorization: `Bearer ${await user.getIdToken()}` };
+}
+
+const isAudioFile = (file: File) =>
+  file.type.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|weba|webm)$/i.test(file.name);
+
+const guessType = (file: File) => {
+  if (file.type.startsWith('audio/')) return file.type;
+  const ext = file.name.split('.').pop()?.toLowerCase();
+  const map: Record<string, string> = {
+    mp3: 'audio/mpeg',
+    m4a: 'audio/mp4',
+    aac: 'audio/aac',
+    wav: 'audio/wav',
+    ogg: 'audio/ogg',
+    oga: 'audio/ogg',
+    opus: 'audio/ogg',
+    flac: 'audio/flac',
+    weba: 'audio/webm',
+    webm: 'audio/webm',
+  };
+  return (ext && map[ext]) || 'audio/mpeg';
+};
+
+/** Uploads songs to R2 and adds them to the list. Admin only. */
+export async function addTracks(files: File[]): Promise<{ added: number; skipped: string[]; failed: string[] }> {
   const existing = await listTracks();
-  if (existing.some((t) => t.url === url)) throw new MusicUrlError('この曲はすでに追加されています。');
-  await checkPlayable(url);
-  const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const order = existing.reduce((m, t) => Math.max(m, t.order), -1) + 1;
-  const fallback = `Suno ${url.split('/').pop()?.slice(0, 8) ?? ''}`.trim();
-  await setDoc(doc(db, 'music', id), {
-    name: (name.trim() || fallback).slice(0, 120),
-    url,
-    order,
-    createdAt: serverTimestamp(),
-  });
+  let order = existing.reduce((m, t) => Math.max(m, t.order), -1) + 1;
+  const skipped: string[] = [];
+  const failed: string[] = [];
+  let added = 0;
+  for (const file of files) {
+    if (!isAudioFile(file) || file.size === 0 || file.size > MAX_TRACK_BYTES) {
+      skipped.push(file.name);
+      continue;
+    }
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    const type = guessType(file);
+    try {
+      const res = await fetch(trackUrl(id), {
+        method: 'PUT',
+        headers: { ...(await authHeader()), 'Content-Type': type },
+        body: file,
+      });
+      if (!res.ok) throw new Error(`upload failed (${res.status})`);
+      await setDoc(doc(db, 'music', id), {
+        name: file.name.replace(/\.[^.]+$/, '').slice(0, 120) || 'track',
+        order: order++,
+        size: file.size,
+        type,
+        createdAt: serverTimestamp(),
+      });
+      added++;
+    } catch (error) {
+      console.warn('Could not add', file.name, error);
+      failed.push(file.name);
+    }
+  }
+  return { added, skipped, failed };
 }
 
 export async function removeTrack(id: string): Promise<void> {
   await deleteDoc(doc(db, 'music', id));
+  try {
+    await fetch(trackUrl(id), { method: 'DELETE', headers: await authHeader() });
+  } catch (error) {
+    console.warn('The song was removed from the list, but its file could not be deleted from R2', error);
+  }
 }
 
 export async function moveTrack(id: string, delta: -1 | 1): Promise<void> {

@@ -200,13 +200,14 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
-    // Shared BGM list: public links (e.g. Suno), edited by an admin only.
+    // Shared BGM list (the audio itself is in Cloudflare R2), edited by an admin only.
     function isValidTrack(data) {
-      return data.keys().hasAll(['name', 'url', 'order', 'createdAt']) &&
-        data.keys().hasOnly(['name', 'url', 'order', 'createdAt']) &&
+      return data.keys().hasAll(['name', 'order', 'size', 'type', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'order', 'size', 'type', 'createdAt']) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
-        data.url is string && data.url.size() <= 500 && data.url.matches('^https://.*') &&
         data.order is int && data.order >= 0 && data.order <= 100000 &&
+        data.size is int && data.size > 0 && data.size <= 62914560 &&
+        data.type is string && data.type.size() <= 64 && data.type.matches('^audio/.*') &&
         data.createdAt is timestamp;
     }
 

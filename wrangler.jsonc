@@ -1,9 +1,18 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "merry-christmas",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // only /api/* runs the Worker; everything else is served straight from the static assets
+    "run_worker_first": ["/api/*"]
+  },
+  "r2_buckets": [{ "binding": "MUSIC", "bucket_name": "merry-christmas-music" }],
+  "vars": {
+    "FIREBASE_PROJECT_ID": "gen-lang-client-0497954658",
+    "FIRESTORE_DATABASE_ID": "ai-studio-ea04e746-bfff-4c40-803c-4c9e7036c7a6"
   }
 }
