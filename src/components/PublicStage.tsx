@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { LogIn, LogOut, Maximize2, Minimize2, Minus, Plus, QrCode, Rabbit, Turtle, Settings, UserRound, Volume2, VolumeX } from 'lucide-react';
+import { LogIn, LogOut, Maximize2, Minimize2, Minus, Plus, QrCode, ZoomIn, ZoomOut, Rabbit, Turtle, Settings, UserRound, Volume2, VolumeX } from 'lucide-react';
 import { festiveAudio } from '../lib/christmasAudio';
 import { playlist } from '../lib/playlistPlayer';
 import { CelebrationCanvas, type CelebrationEffect } from './CelebrationCanvas';
@@ -40,6 +40,7 @@ interface PublicStageProps {
 const FEATURE_MS = 5000;
 const IDLE_MS = 10000;
 const SCALE_KEY = 'noel-sticker-scale-v3';
+const QR_SCALE_KEY = 'noel-qr-scale-v1';
 const SCALE_DEFAULT = 0.8; // 80% on PC and phones
 const SCALE_DEFAULT_MOBILE = 0.8;
 const SCALE_MIN = 0.5;
@@ -333,6 +334,12 @@ export function PublicStage({
         : SCALE_DEFAULT;
   });
   const [scaleHint, setScaleHint] = useState(false);
+  // QR zoom chosen on this device (null = follow the admin's setting).
+  const [qrLocal, setQrLocal] = useState<number | null>(() => {
+    const v = Number(window.localStorage.getItem(QR_SCALE_KEY));
+    return v >= 0.5 && v <= 2.5 ? v : null;
+  });
+  const [qrHint, setQrHint] = useState(false);
   const [iconSpeed, setIconSpeed] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem(SPEED_KEY));
     return Number.isFinite(saved) && saved >= SPEED_MIN && saved <= SPEED_MAX ? saved : SPEED_DEFAULT;
@@ -637,6 +644,22 @@ export function PublicStage({
   const vmin = Math.min(width, height);
   const lightsH = Math.round(Math.min(150, Math.max(64, height * 0.1)));
   const treesH = Math.round(Math.min(420, Math.max(120, height * 0.3)));
+  const changeQr = (delta: number) => {
+    setQrLocal((prev) => {
+      const next = Math.round(Math.min(2.5, Math.max(0.5, (prev ?? settings.qrScale ?? 1) + delta)) * 20) / 20;
+      window.localStorage.setItem(QR_SCALE_KEY, String(next));
+      return next;
+    });
+    setSpeedHint(false);
+    setScaleHint(false);
+    setQrHint(true);
+  };
+  useEffect(() => {
+    if (!qrHint) return;
+    const t = window.setTimeout(() => setQrHint(false), 1500);
+    return () => window.clearTimeout(t);
+  }, [qrHint, qrLocal]);
+
   const compact = width < 520;
 
   const qrSize = Math.round(Math.min(150, Math.max(78, vmin * 0.16)));
@@ -644,7 +667,7 @@ export function PublicStage({
   const qrFootBase = christmasQrFootprint(qrSize, SHOW_LOGO);
   const qrK = Math.max(
     0.3,
-    Math.min(settings.qrScale || 1, (height * 0.85) / qrFootBase.total, (width * 0.6) / qrFootBase.w),
+    Math.min(qrLocal ?? (settings.qrScale || 1), (height * 0.85) / qrFootBase.total, (width * 0.6) / qrFootBase.w),
   );
 
   // Every wish plus the full decorative set drifts through the whole frame.
@@ -1420,9 +1443,11 @@ export function PublicStage({
         )}
       </AnimatePresence>
 
-      {(scaleHint || speedHint) && (
+      {(scaleHint || speedHint || qrHint) && (
         <div className="absolute left-1/2 top-[14%] -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-black/55 text-white text-sm font-medium pointer-events-none" style={{ color: '#fff' }}>
-          {speedHint
+          {qrHint
+            ? `QRコードのサイズ: ${Math.round(qrK * 100)}%`
+            : speedHint
             ? `動きの速さ: ${Math.round(iconSpeed * 100)}%`
             : `アイコンのサイズ: ${Math.round(iconScale * 100)}%`}
         </div>
@@ -1444,6 +1469,16 @@ export function PublicStage({
         <ControlButton label="アイコンを大きく (キー +)" onClick={() => changeScale(SCALE_STEP)}>
           <Plus className="w-4 h-4" />
         </ControlButton>
+        {settings.showQrCode && (
+          <>
+            <ControlButton label="QRコードを小さく" onClick={() => changeQr(-0.1)}>
+              <ZoomOut className="w-4 h-4" />
+            </ControlButton>
+            <ControlButton label="QRコードを大きく" onClick={() => changeQr(0.1)}>
+              <ZoomIn className="w-4 h-4" />
+            </ControlButton>
+          </>
+        )}
         <ControlButton label={musicPlaying ? '音楽オフ' : '音楽オン'} onClick={toggleMusic}>
           {musicPlaying ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
         </ControlButton>
