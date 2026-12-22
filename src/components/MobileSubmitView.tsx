@@ -1,5 +1,4 @@
 import { Confetti } from './Confetti';
-import { MAX_VOTES, votesLeft } from '../lib/votes';
 import { bgGradient, useStageTheme } from '../lib/stageTheme';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Download, CheckCircle2, ChevronLeft, ChevronRight, Eraser, Paintbrush, Send, Shuffle, Undo2 } from 'lucide-react';
@@ -134,7 +133,6 @@ function SendingOverlay({ step, elapsed }: { step: number; elapsed: number }) {
 /** Offered right after sending: go and vote for wishes, or stay on the "sent" screen. */
 function VotePrompt({ onNo }: { onNo: () => void }) {
   const { palette } = useStageTheme();
-  const left = votesLeft();
   const goVote = () => {
     // Same tab, no reload: App listens to popstate and switches to the vote page.
     window.history.pushState({}, '', '/?mode=vote');
@@ -160,25 +158,14 @@ function VotePrompt({ onNo }: { onNo: () => void }) {
       >
         <div className="text-4xl">🗳️</div>
         <h2 id="vote-prompt-title" className="text-lg font-bold">
-          {left > 0 ? 'メッセージに投票しますか?' : 'みんなのメッセージを見ますか?'}
+          メッセージに投票しますか?
         </h2>
         <p className="text-sm text-white/85 leading-relaxed">
-          {left > 0 ? (
-            <>
-              みんなが送ったメッセージの中から、気に入ったものに ❤ で投票できます。
-              <br />
-              <span className="font-semibold" style={{ color: palette.highlight }}>
-                1台につき最大{MAX_VOTES}票 (残り {left} 票)
-              </span>
-              です。
-            </>
-          ) : (
-            <>
-              この端末の投票はすべて使い切りました。
-              <br />
-              みんなのメッセージ一覧は見ることができます。
-            </>
-          )}
+          みんなが送ったメッセージの中から、気に入ったものに ❤ で投票できます。
+          <br />
+          <span className="font-semibold" style={{ color: palette.highlight }}>
+            何件でも投票OK・1メッセージにつき1票(取り消し不可)
+          </span>
         </p>
         <div className="w-full flex flex-col gap-2 mt-1">
           <button
@@ -187,7 +174,7 @@ function VotePrompt({ onNo }: { onNo: () => void }) {
             className="min-h-[48px] rounded-full font-bold cursor-pointer active:scale-[0.98] transition-transform"
             style={{ background: palette.accent, color: palette.accentText }}
           >
-            {left > 0 ? '❤ 投票する' : '一覧を見る'}
+            ❤ 投票する
           </button>
           <button
             type="button"

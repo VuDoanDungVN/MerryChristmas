@@ -209,7 +209,7 @@ export function RankingPanel({
             全員のメッセージを見て投票しよう
           </span>
           <span className="text-center" style={{ fontSize: fs * 0.78, color: palette.highlight }}>
-            1台につき2票まで
+            1メッセージにつき1票 (取り消し不可)
           </span>
         </motion.div>
       </div>

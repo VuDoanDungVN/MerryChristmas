@@ -29,6 +29,23 @@ service cloud.firestore {
       return color is string && color.size() == 7 && color.matches('^#[0-9a-fA-F]{6}$');
     }
 
+    // --- Roles (users/{uid}.role is set by hand in the Firebase Console) ---
+    // admin   = highest: settings, icons, messages
+    // manager = below admin: moderate messages only
+    function hasRole(roles) {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in roles;
+    }
+
+    function isAdmin() {
+      return hasRole(['admin']);
+    }
+
+    function isStaff() {
+      return hasRole(['admin', 'manager']);
+    }
+
     // --- Validation Blueprints ---
     function isValidWish(data) {
       return data.keys().hasAll([
@@ -192,7 +209,9 @@ service cloud.firestore {
         incoming().pinned == false &&
         incoming().status == 'approved';
 
-      allow update: if isValidId(wishId) &&
+      // Moderation (edit / pin / hide): signed-in admin or manager only.
+      allow update: if isStaff() &&
+        isValidId(wishId) &&
         isValidWish(incoming()) &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -213,18 +232,21 @@ service cloud.firestore {
         incoming().hearts is int &&
         incoming().hearts == (('hearts' in existing()) ? existing().hearts : 0) + 1;
 
-      allow delete: if isValidId(wishId);
+      allow delete: if isStaff() && isValidId(wishId);
     }
 
     match /icons/{iconId} {
       allow get, list: if true;
 
-      allow create: if isValidId(iconId) &&
+      // Custom icons: admin only.
+      allow create: if isAdmin() &&
+        isValidId(iconId) &&
         isValidIcon(incoming()) &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      allow update: if isValidId(iconId) &&
+      allow update: if isAdmin() &&
+        isValidId(iconId) &&
         isValidIcon(incoming()) &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
@@ -239,13 +261,22 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      allow delete: if isValidId(iconId);
+      allow delete: if isAdmin() && isValidId(iconId);
+    }
+
+    // Each signed-in user may read only their own role document; nobody can write it from the app
+    // (accounts and roles are managed in the Firebase Console).
+    match /users/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
     }
 
     match /settings/{settingId} {
       allow get: if settingId == 'main';
       allow list: if false;
-      allow create, update: if settingId == 'main' &&
+      // Event settings: admin only.
+      allow create, update: if isAdmin() &&
+        settingId == 'main' &&
         isValidSettings(incoming()) &&
         incoming().updatedAt == request.time;
       allow delete: if false;

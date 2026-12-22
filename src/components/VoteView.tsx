@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronLeft, ChevronRight, RefreshCw, Search, X } from 'lucide-react';
-import { castVote, MAX_VOTES, useVotes } from '../lib/votes';
+import { castVote, useVotes } from '../lib/votes';
 import { useWishPages, WISH_PAGE_SIZE } from '../hooks/useWishPages';
 import { WishGraphic } from './PublicStage';
 import { MESSAGE_WHITESPACE } from '../lib/wishStyle';
@@ -12,11 +12,11 @@ const SEARCH_DEBOUNCE_MS = 600;
 
 /**
  * Page opened from the ranking QR code / after sending a wish: every wish that was sent (20 per page,
- * searchable by sender name), with a ❤ vote button (2 votes per device).
+ * searchable by sender name), with a ❤ vote button (one vote per wish per device, no limit on how many wishes).
  */
 export function VoteView({ settings, customIcons }: { settings: StageSettings; customIcons: CustomIcon[] }) {
   const { palette } = useStageTheme();
-  const { votedIds, left } = useVotes();
+  const { votedIds, count } = useVotes();
   const { wishes, loading, error, page, term, hasPrev, hasNext, next, prev, search, refresh, bumpHeart } = useWishPages();
   const [text, setText] = useState('');
   const [toast, setToast] = useState<string | null>(null);
@@ -55,9 +55,9 @@ export function VoteView({ settings, customIcons }: { settings: StageSettings; c
         <div className="mt-2.5 flex items-center justify-between gap-2">
           <div
             className="px-3 py-1.5 rounded-full text-sm font-bold"
-            style={{ background: left > 0 ? palette.accent : 'rgba(128,128,128,0.25)', color: left > 0 ? palette.accentText : palette.onBg }}
+            style={{ background: palette.accent, color: palette.accentText }}
           >
-            {left > 0 ? `残り ${left} 票 / ${MAX_VOTES}` : '投票は終了 (閲覧のみ)'}
+            ❤ 投票済み {count} 件
           </div>
           <button
             type="button"
@@ -96,12 +96,7 @@ export function VoteView({ settings, customIcons }: { settings: StageSettings; c
             </button>
           )}
         </div>
-        {left === 0 && (
-          <p className="mt-1.5 text-xs font-semibold" style={{ color: palette.highlight }}>
-            投票できるのは1台につき2票までです。メッセージはこのまま自由に読めます。
-          </p>
-        )}
-        <p className="mt-1.5 text-[11px] text-white/70">1台につき2票まで・同じメッセージには1票だけ・検索は大文字小文字を区別します</p>
+        <p className="mt-1.5 text-[11px] text-white/70">何件でも投票できます・同じメッセージには1票だけ(取り消し不可)・検索は大文字小文字を区別します</p>
       </header>
 
       <main className="px-3 py-3 flex flex-col gap-3 max-w-xl mx-auto">
@@ -119,7 +114,7 @@ export function VoteView({ settings, customIcons }: { settings: StageSettings; c
         )}
         {wishes.map((w, i) => {
           const voted = votedIds.includes(w.id);
-          const disabled = voted || left === 0;
+          const disabled = voted;
           return (
             <motion.article
               key={w.id}
@@ -145,12 +140,10 @@ export function VoteView({ settings, customIcons }: { settings: StageSettings; c
                 style={
                   voted
                     ? { background: 'rgba(255,77,109,0.25)', border: '1px solid #ff4d6d', color: palette.cardText }
-                    : left === 0
-                      ? { background: 'rgba(128,128,128,0.12)', color: palette.cardText }
-                      : { background: 'rgba(128,128,128,0.2)', border: '1px solid rgba(128,128,128,0.45)', color: palette.cardText }
+                    : { background: 'rgba(128,128,128,0.2)', border: '1px solid rgba(128,128,128,0.45)', color: palette.cardText }
                 }
               >
-                <span className="text-xl leading-none" style={!voted && left === 0 ? { opacity: 0.45 } : undefined}>{voted ? '❤️' : '🤍'}</span>
+                <span className="text-xl leading-none">{voted ? '❤️' : '🤍'}</span>
                 <span className="text-xs font-bold tabular-nums mt-0.5">{w.hearts ?? 0}</span>
               </button>
             </motion.article>

@@ -5,6 +5,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  LogOut,
   ImagePlus,
   LayoutGrid,
   Monitor,
@@ -32,6 +33,7 @@ import {
 } from '../hooks/useEventData';
 import { CHRISTMAS_TRACKS } from '../lib/christmasAudio';
 import { getSubmitUrl } from '../lib/submitUrl';
+import type { Role } from '../lib/auth';
 import {
   BUILT_IN_CHRISTMAS_SHAPES,
   ChristmasShapeGraphic,
@@ -53,6 +55,10 @@ import {
 interface AdminDashboardProps {
   settings: StageSettings;
   customIcons: CustomIcon[];
+  /** admin: everything. manager: messages and the QR code only. */
+  role: Role;
+  email: string | null;
+  onSignOut: () => void | Promise<void>;
   onNavigateMode: (mode: 'display' | 'submit' | 'admin') => void;
 }
 
@@ -113,9 +119,15 @@ function formatWishTime(wish: Wish): string {
 export function AdminDashboard({
   settings,
   customIcons,
+  role,
+  email,
+  onSignOut,
   onNavigateMode,
 }: AdminDashboardProps) {
-  const [activeTab, setActiveTab] = useState<AdminTab>('moderation');
+  const isAdmin = role === 'admin';
+  const [activeTab, setActiveTabRaw] = useState<AdminTab>('moderation');
+  // managers cannot open the admin-only tabs (icons, screen customiser / settings)
+  const setActiveTab = (t: AdminTab) => setActiveTabRaw(!isAdmin && (t === 'icons' || t === 'customizer') ? 'moderation' : t);
   const [searchQuery, setSearchQuery] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
@@ -356,6 +368,13 @@ export function AdminDashboard({
           >
             メイン画面
           </button>
+          <button
+            type="button"
+            onClick={() => void onSignOut()}
+            className="lg:hidden px-3 py-1.5 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 cursor-pointer"
+          >
+            ログアウト
+          </button>
         </div>
 
         <nav className="p-3 flex lg:flex-col gap-1 overflow-x-auto">
@@ -372,6 +391,8 @@ export function AdminDashboard({
             <span>メッセージ管理</span>
           </button>
 
+          {isAdmin && (
+            <>
           <button
             type="button"
             onClick={() => setActiveTab('icons')}
@@ -398,6 +419,9 @@ export function AdminDashboard({
             <span>画面のカスタマイズ</span>
           </button>
 
+            </>
+          )}
+
           <button
             type="button"
             onClick={() => setActiveTab('qr-admins')}
@@ -413,6 +437,12 @@ export function AdminDashboard({
         </nav>
 
         <div className="mt-auto hidden lg:block p-4 border-t border-slate-800 space-y-3">
+          <div className="text-xs text-slate-400 break-all">
+            <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold mr-1.5 ${isAdmin ? 'bg-amber-200 text-slate-950' : 'bg-sky-300 text-slate-950'}`}>
+              {isAdmin ? 'ADMIN' : 'MANAGER'}
+            </span>
+            {email}
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -421,6 +451,14 @@ export function AdminDashboard({
             >
               <Monitor className="w-3.5 h-3.5" />
               <span>画面</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void onSignOut()}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>ログアウト</span>
             </button>
           </div>
         </div>
@@ -620,7 +658,7 @@ export function AdminDashboard({
           )}
 
           {/* TAB 2: ICON MANAGER */}
-          {activeTab === 'icons' && (
+          {isAdmin && activeTab === 'icons' && (
             <div className="space-y-8">
               {/* Create Custom Icon Form */}
               <form
@@ -883,7 +921,7 @@ export function AdminDashboard({
           )}
 
           {/* TAB 3: LIVE STAGE CUSTOMIZER */}
-          {activeTab === 'customizer' && (
+          {isAdmin && activeTab === 'customizer' && (
             <div className="space-y-6 max-w-4xl">
               <div className="border border-slate-800 rounded-xl p-6 bg-slate-900/40 space-y-5">
                 <h2 className="text-base font-semibold text-white">

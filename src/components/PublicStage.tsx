@@ -24,6 +24,8 @@ interface PublicStageProps {
   wishes: Wish[];
   wishesLoading: boolean;
   customIcons: CustomIcon[];
+  /** Signed in with a role (admin / manager): only then is the settings button shown. */
+  canManage?: boolean;
   onNavigateMode: (mode: 'display' | 'submit' | 'admin') => void;
 }
 
@@ -145,7 +147,7 @@ function HeartButton({
   onLike: (w: Wish) => void;
 }) {
   const base = likedBase[wish.id];
-  const { left: votesLeftN } = useVotes();
+  useVotes(); // re-render when this device votes (also from another tab)
   const liked = base !== undefined || (() => {
     try {
       return window.localStorage.getItem(`noel-liked-${wish.id}`) === '1';
@@ -162,8 +164,8 @@ function HeartButton({
         e.stopPropagation();
         onLike(wish);
       }}
-      disabled={liked || votesLeftN === 0}
-      title={!liked && votesLeftN === 0 ? '投票は1台につき2回までです' : undefined}
+      disabled={liked}
+      title={liked ? '投票済みです(取り消しはできません)' : undefined}
       className="self-center mt-3 inline-flex items-center gap-2 rounded-full cursor-pointer disabled:cursor-default active:scale-95 transition-transform"
       style={{ padding: `${fs * 0.3}px ${fs * 0.9}px`, background: 'rgba(0,0,0,0.35)', fontSize: fs, color: '#fff' }}
       aria-label="いいね"
@@ -280,6 +282,7 @@ export function PublicStage({
   wishes,
   wishesLoading,
   customIcons,
+  canManage = false,
   onNavigateMode,
 }: PublicStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -1361,7 +1364,7 @@ export function PublicStage({
                   likedBase={likedBase}
                   onLike={(w) => {
                     if (likedBase[w.id] !== undefined) return;
-                    // Shared 2-votes-per-device limit (also used by the vote page).
+                    // One vote per wish per device, no undo (shared with the vote page).
                     if (!castVote(w.id)) return;
                     setLikedBase((m) => ({ ...m, [w.id]: w.hearts ?? 0 }));
                   }}
@@ -1405,9 +1408,11 @@ export function PublicStage({
         <ControlButton label="メッセージ送信ページ" onClick={() => onNavigateMode('submit')}>
           <QrCode className="w-4 h-4" />
         </ControlButton>
-        <ControlButton label="管理" onClick={() => onNavigateMode('admin')}>
-          <Settings className="w-4 h-4" />
-        </ControlButton>
+        {canManage && (
+          <ControlButton label="管理" onClick={() => onNavigateMode('admin')}>
+            <Settings className="w-4 h-4" />
+          </ControlButton>
+        )}
       </div>
     </div>
   );

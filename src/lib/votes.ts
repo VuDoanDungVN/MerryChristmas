@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { addWishHeart } from '../hooks/useEventData';
 
-/** Every device may vote (❤) at most this many times in total, each time for a different wish. */
-export const MAX_VOTES = 2;
-
+/**
+ * A device may vote (❤) for any number of wishes, but only once per wish, and a vote cannot be taken back.
+ * (Kept in this browser's localStorage, so it is a guide for an event, not strict fraud protection.)
+ */
 const DEVICE_KEY = 'noel-device-id';
 const VOTES_KEY = 'noel-votes-v1';
 const CHANGE_EVENT = 'noel-votes-changed';
@@ -50,10 +51,6 @@ export function getVotedIds(): string[] {
   }
 }
 
-export function votesLeft(): number {
-  return Math.max(0, MAX_VOTES - getVotedIds().length);
-}
-
 export function hasVoted(wishId: string): boolean {
   return getVotedIds().includes(wishId);
 }
@@ -62,7 +59,7 @@ export function hasVoted(wishId: string): boolean {
 export function castVote(wishId: string): boolean {
   getDeviceId();
   const ids = getVotedIds();
-  if (ids.includes(wishId) || ids.length >= MAX_VOTES) return false;
+  if (ids.includes(wishId)) return false;
   try {
     window.localStorage.setItem(VOTES_KEY, JSON.stringify([...ids, wishId]));
     window.localStorage.setItem(`noel-liked-${wishId}`, '1');
@@ -87,5 +84,5 @@ export function useVotes() {
     };
   }, []);
   const ids = getVotedIds();
-  return { votedIds: ids, left: Math.max(0, MAX_VOTES - ids.length), max: MAX_VOTES };
+  return { votedIds: ids, count: ids.length };
 }
