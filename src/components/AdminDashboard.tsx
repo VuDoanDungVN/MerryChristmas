@@ -172,6 +172,7 @@ export function AdminDashboard({
     autoApprove: settings.autoApprove,
     showQrCode: settings.showQrCode,
     allowPhotoUpload: settings.allowPhotoUpload,
+    qrScale: settings.qrScale,
     disabledBuiltInIds: settings.disabledBuiltInIds,
   });
   const [savingSettings, setSavingSettings] = useState(false);
@@ -189,6 +190,7 @@ export function AdminDashboard({
       autoApprove: settings.autoApprove,
       showQrCode: settings.showQrCode,
     allowPhotoUpload: settings.allowPhotoUpload,
+    qrScale: settings.qrScale,
       disabledBuiltInIds: settings.disabledBuiltInIds,
     });
   }, [settings]);
@@ -1166,6 +1168,37 @@ export function AdminDashboard({
                       </div>
                     </div>
                   </label>
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-slate-800 bg-slate-950/50">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="text-sm font-medium text-slate-100">QRコードの大きさ</div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-amber-200 tabular-nums w-14 text-right">
+                        {Math.round(draftSettings.qrScale * 100)}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDraftSettings((s) => ({ ...s, qrScale: 1 }))}
+                        className="px-2.5 py-1 rounded-lg border border-slate-700 text-xs text-slate-200 hover:bg-slate-800 cursor-pointer"
+                      >
+                        標準
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={50}
+                    max={250}
+                    step={5}
+                    value={Math.round(draftSettings.qrScale * 100)}
+                    onChange={(e) => setDraftSettings((s) => ({ ...s, qrScale: Number(e.target.value) / 100 }))}
+                    className="mt-3 w-full accent-amber-300"
+                    aria-label="QRコードの大きさ"
+                  />
+                  <div className="text-xs text-slate-400 mt-1">
+                    メイン画面下部のQRコード全体（枠・ロゴ・帯）を拡大・縮小します。画面に収まる大きさまでに自動で制限されます。「保存」で反映されます。
+                  </div>
                 </div>
 
                 <div className="pt-2 flex justify-end">

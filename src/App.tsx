@@ -104,6 +104,8 @@ function EventWorkspace() {
         customIcons={customIcons}
         canManage={auth.role !== null}
         showLogin={auth.ready && auth.role === null}
+        account={auth.user ? { name: auth.name ?? auth.user.email ?? '', email: auth.user.email, role: auth.role } : null}
+        onSignOut={auth.signOut}
         onNavigateMode={handleNavigateMode}
       />
     );

@@ -78,6 +78,8 @@ export interface StageSettings {
   showQrCode: boolean;
   /** Let guests send a photo (自撮りで作る). Off by default. */
   allowPhotoUpload: boolean;
+  /** Size of the QR block on the main screen, 0.5–2.5 (1 = normal). */
+  qrScale: number;
   disabledBuiltInIds: string[];
   updatedAt: Timestamp | null;
 }
@@ -204,6 +206,7 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   autoApprove: false,
   showQrCode: true,
   allowPhotoUpload: false,
+  qrScale: 1,
   disabledBuiltInIds: [],
   updatedAt: null,
 };

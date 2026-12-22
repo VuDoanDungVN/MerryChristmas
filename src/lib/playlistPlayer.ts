@@ -2,13 +2,12 @@ import { listTracks, onMusicChanged, type StoredTrack } from './musicLibrary';
 
 /**
  * Plays the imported songs one after another, in order, and starts over after the last one.
- * One shared <audio> element; each song is played from an object URL of its stored file.
+ * One shared <audio> element; each song is streamed from the shared library (Cloudflare R2).
  */
 class PlaylistPlayer {
   private audio: HTMLAudioElement | null = null;
   private tracks: StoredTrack[] = [];
   private index = 0;
-  private url: string | null = null;
   private wanted = false;
   private failures = 0;
   private listeners = new Set<() => void>();
@@ -53,9 +52,7 @@ class PlaylistPlayer {
 
   private setSource(track: StoredTrack) {
     const a = this.ensureAudio();
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.url = URL.createObjectURL(track.blob);
-    a.src = this.url;
+    a.src = track.url;
     // A single song simply repeats; several songs go round in order.
     a.loop = this.tracks.length === 1;
   }

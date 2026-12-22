@@ -20,32 +20,36 @@ export interface AuthState {
   user: User | null;
   /** null = guest, or signed in without a role document. */
   role: Role | null;
+  /** users/{uid}.name if set, else the account's display name / email. */
+  name: string | null;
 }
 
-async function loadRole(user: User): Promise<Role | null> {
+async function loadRole(user: User): Promise<{ role: Role | null; name: string | null }> {
   try {
     // users/{uid}.role is set by hand in the Firebase Console; the rules let a user read only their own document.
     const snap = await getDoc(doc(db, 'users', user.uid));
-    const role = snap.exists() ? snap.data().role : null;
-    return role === 'admin' || role === 'manager' ? role : null;
+    const data = snap.exists() ? snap.data() : null;
+    const role = data?.role;
+    const name = typeof data?.name === 'string' && data.name.trim() ? data.name.trim() : null;
+    return { role: role === 'admin' || role === 'manager' ? role : null, name };
   } catch (error) {
     console.warn('Could not read the role', error);
-    return null;
+    return { role: null, name: null };
   }
 }
 
 export function useAuth() {
-  const [state, setState] = useState<AuthState>({ ready: false, user: null, role: null });
+  const [state, setState] = useState<AuthState>({ ready: false, user: null, role: null, name: null });
 
   useEffect(() => {
     let cancelled = false;
     const off = onAuthStateChanged(auth, (user) => {
       if (!user) {
-        setState({ ready: true, user: null, role: null });
+        setState({ ready: true, user: null, role: null, name: null });
         return;
       }
-      void loadRole(user).then((role) => {
-        if (!cancelled) setState({ ready: true, user, role });
+      void loadRole(user).then(({ role, name }) => {
+        if (!cancelled) setState({ ready: true, user, role, name: name ?? user.displayName ?? user.email });
       });
     });
     return () => {

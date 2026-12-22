@@ -316,6 +316,7 @@ export async function saveStageSettings(next: Omit<StageSettings, 'updatedAt'>) 
     autoApprove: true,
     showQrCode: Boolean(next.showQrCode),
     allowPhotoUpload: Boolean(next.allowPhotoUpload),
+    qrScale: Math.round(Math.min(2.5, Math.max(0.5, Number(next.qrScale) || 1)) * 100) / 100,
     disabledBuiltInIds: next.disabledBuiltInIds.slice(0, VALIDATION_LIMITS.DISABLED_BUILT_IN_MAX),
     updatedAt: serverTimestamp(),
   };

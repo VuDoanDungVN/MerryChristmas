@@ -177,6 +177,7 @@ service cloud.firestore {
         'autoApprove',
         'showQrCode',
         'allowPhotoUpload',
+        'qrScale',
         'disabledBuiltInIds',
         'updatedAt'
       ]) &&
@@ -194,8 +195,19 @@ service cloud.firestore {
       data.autoApprove is bool &&
       data.showQrCode is bool &&
       (!('allowPhotoUpload' in data) || data.allowPhotoUpload is bool) &&
+      (!('qrScale' in data) || (data.qrScale is number && data.qrScale >= 0.5 && data.qrScale <= 2.5)) &&
       isValidDisabledBuiltInIds(data.disabledBuiltInIds) &&
       data.updatedAt is timestamp;
+    }
+
+    // Shared BGM list: public links (e.g. Suno), edited by an admin only.
+    function isValidTrack(data) {
+      return data.keys().hasAll(['name', 'url', 'order', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'url', 'order', 'createdAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.url is string && data.url.size() <= 500 && data.url.matches('^https://.*') &&
+        data.order is int && data.order >= 0 && data.order <= 100000 &&
+        data.createdAt is timestamp;
     }
 
     // --- Collection Rules (no login: access is open, validated by shape) ---
@@ -233,6 +245,12 @@ service cloud.firestore {
         incoming().hearts == (('hearts' in existing()) ? existing().hearts : 0) + 1;
 
       allow delete: if isStaff() && isValidId(wishId);
+    }
+
+    match /music/{trackId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(trackId) && isValidTrack(incoming());
+      allow delete: if isAdmin() && isValidId(trackId);
     }
 
     match /icons/{iconId} {

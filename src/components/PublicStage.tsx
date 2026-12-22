@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { LogIn, Maximize2, Minimize2, Minus, Plus, QrCode, Rabbit, Turtle, Settings, Volume2, VolumeX } from 'lucide-react';
+import { LogIn, LogOut, Maximize2, Minimize2, Minus, Plus, QrCode, Rabbit, Turtle, Settings, UserRound, Volume2, VolumeX } from 'lucide-react';
 import { festiveAudio } from '../lib/christmasAudio';
 import { playlist } from '../lib/playlistPlayer';
 import { CelebrationCanvas, type CelebrationEffect } from './CelebrationCanvas';
@@ -30,6 +30,9 @@ interface PublicStageProps {
   canManage?: boolean;
   /** Not signed in (and the sign-in state is known): show the login button next to where the settings button goes. */
   showLogin?: boolean;
+  /** The signed-in user (shown as a user icon with a small menu: name + logout). */
+  account?: { name: string; email: string | null; role: 'admin' | 'manager' | null } | null;
+  onSignOut?: () => void | Promise<void>;
   onNavigateMode: (mode: 'display' | 'submit' | 'admin') => void;
 }
 
@@ -290,8 +293,23 @@ export function PublicStage({
   customIcons,
   canManage = false,
   showLogin = false,
+  account = null,
+  onSignOut,
   onNavigateMode,
 }: PublicStageProps) {
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!accountOpen) return;
+    const close = (e: PointerEvent) => {
+      if (!accountRef.current?.contains(e.target as Node)) setAccountOpen(false);
+    };
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [accountOpen]);
+  useEffect(() => {
+    if (!account) setAccountOpen(false);
+  }, [account]);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const topList = useTopWishes(true); // ranking: most-liked wishes of all time, not just the ones on screen
   const [size, setSize] = useState({ width: 1280, height: 720 });
@@ -622,6 +640,12 @@ export function PublicStage({
   const compact = width < 520;
 
   const qrSize = Math.round(Math.min(150, Math.max(78, vmin * 0.16)));
+  // Admin-set zoom of the whole QR block (code, frame, logo, banner), kept small enough to fit the screen.
+  const qrFootBase = christmasQrFootprint(qrSize, SHOW_LOGO);
+  const qrK = Math.max(
+    0.3,
+    Math.min(settings.qrScale || 1, (height * 0.85) / qrFootBase.total, (width * 0.6) / qrFootBase.w),
+  );
 
   // Every wish plus the full decorative set drifts through the whole frame.
   // Positions are pure functions of (sticker id, wall-clock time), so every screen shows the same scene.
@@ -687,7 +711,7 @@ export function PublicStage({
     const R = sizes.map((sz) => sz * 0.42);
     const M = R.map((r) => r * r);
     // Solid objects the stickers bounce off: the QR code with the company logo on top of it (bottom centre).
-    const qrFoot = christmasQrFootprint(qrSize, SHOW_LOGO);
+    const qrFoot = { w: qrFootBase.w * qrK, total: qrFootBase.total * qrK };
     const boxes: Array<{ x0: number; x1: number; y0: number; y1: number }> = [];
     if (settings.showQrCode) {
       boxes.push({
@@ -1013,7 +1037,7 @@ export function PublicStage({
       cancelAnimationFrame(raf);
       save();
     };
-  }, [physDrifters, stickerSize, width, height, lightsH, vmin, qrSize, settings.orbitSpeed, settings.showQrCode, iconSpeed, compact]);
+  }, [physDrifters, stickerSize, width, height, lightsH, vmin, qrSize, qrK, settings.orbitSpeed, settings.showQrCode, iconSpeed, compact]);
 
   const landscape = width / height > 1.15;
   const featuredStickerH = landscape
@@ -1203,7 +1227,7 @@ export function PublicStage({
 
       {/* QR code: bottom centre, dressed for Christmas (the code itself stays on a plain white card) */}
       {settings.showQrCode && (
-        <div className="absolute left-1/2 -translate-x-1/2 z-20" style={{ bottom: 12 }}>
+        <div className="absolute left-1/2 -translate-x-1/2 z-20" style={{ bottom: 12, transform: `scale(${qrK})`, transformOrigin: '50% 100%' }}>
           <ChristmasQr value={submitUrl} size={qrSize} logo={SHOW_LOGO} light={palette.isLight} caption="QRコードでメッセージを送ろう" />
         </div>
       )}
@@ -1438,6 +1462,47 @@ export function PublicStage({
           <ControlButton label="管理" onClick={() => onNavigateMode('admin')}>
             <Settings className="w-4 h-4" />
           </ControlButton>
+        )}
+        {account && (
+          <div ref={accountRef} className="relative">
+            <ControlButton label="ユーザー" onClick={() => setAccountOpen((v) => !v)}>
+              <UserRound className="w-4 h-4" />
+            </ControlButton>
+            {accountOpen && (
+              <div
+                className={`absolute right-0 w-56 rounded-2xl p-3 text-white shadow-xl ${compact ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+                style={{ background: 'rgba(12,24,16,0.92)', border: '1px solid rgba(255,255,255,0.22)', backdropFilter: 'blur(6px)', color: '#fff' }}
+                role="menu"
+              >
+                <div className="text-[11px] text-white/60">ログイン中</div>
+                <div className="text-sm font-semibold break-all leading-snug mt-0.5">{account.name}</div>
+                {account.email && account.email !== account.name && (
+                  <div className="text-[11px] text-white/60 break-all mt-0.5">{account.email}</div>
+                )}
+                {account.role && (
+                  <span
+                    className="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold"
+                    style={{ background: account.role === 'admin' ? '#fde68a' : '#7dd3fc', color: '#0f172a' }}
+                  >
+                    {account.role === 'admin' ? 'ADMIN' : 'MANAGER'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    void onSignOut?.();
+                  }}
+                  className="mt-2.5 w-full min-h-[38px] rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  style={{ background: 'rgba(255,255,255,0.16)', color: '#fff' }}
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  ログアウト
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
     </div>
