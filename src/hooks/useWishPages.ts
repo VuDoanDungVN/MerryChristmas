@@ -113,6 +113,27 @@ export function useWishPages() {
     force((n) => n + 1);
   }, []);
 
+  /** Applies a change made on this screen (pin, ...) to the cached copy, so no refetch is needed. */
+  const patchWish = useCallback((id: string, patch: Partial<Wish>) => {
+    for (const pages of cache.current.values()) {
+      for (const p of pages) {
+        const i = p?.wishes.findIndex((w) => w.id === id) ?? -1;
+        if (p && i >= 0) p.wishes[i] = { ...p.wishes[i], ...patch };
+      }
+    }
+    force((n) => n + 1);
+  }, []);
+
+  /** Drops a deleted wish from the cached pages (the cursors stay valid). */
+  const removeWish = useCallback((id: string) => {
+    for (const pages of cache.current.values()) {
+      for (const p of pages) {
+        if (p) p.wishes = p.wishes.filter((w) => w.id !== id);
+      }
+    }
+    force((n) => n + 1);
+  }, []);
+
   return {
     wishes: current?.wishes ?? [],
     loading: !current && !error,
@@ -126,5 +147,7 @@ export function useWishPages() {
     search,
     refresh,
     bumpHeart,
+    patchWish,
+    removeWish,
   };
 }

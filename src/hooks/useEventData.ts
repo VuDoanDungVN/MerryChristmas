@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDoc,
   increment,
   limit,
@@ -127,6 +128,7 @@ export function docToWish(d: { id: string; data: () => Record<string, unknown> }
   };
 }
 
+/** Every wish, newest first, kept live. There is no cap: the main screen shrinks the icons instead. */
 export function useApprovedWishes(enabled = true) {
   const [wishes, setWishes] = useState<Wish[]>([]);
   const [loading, setLoading] = useState(true);
@@ -134,7 +136,7 @@ export function useApprovedWishes(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     const path = 'wishes';
-    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(500));
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'));
 
     const unsub = onSnapshot(
       q,
@@ -158,53 +160,40 @@ export function useApprovedWishes(enabled = true) {
   return { wishes, loading };
 }
 
-export function useAllWishesForAdmin(enabled: boolean) {
+/**
+ * The 10 most-liked wishes of ALL time (old or new), straight from the server: a query ordered by hearts,
+ * so the ranking never depends on how many wishes the main screen holds.
+ */
+export function useTopWishes(enabled = true) {
   const [wishes, setWishes] = useState<Wish[]>([]);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!enabled) {
-      setWishes([]);
-      setLoading(false);
-      return;
-    }
-
-    const path = 'wishes';
-    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(120));
-
+    if (!enabled) return;
+    const q = query(collection(db, 'wishes'), orderBy('hearts', 'desc'), limit(10));
     const unsub = onSnapshot(
       q,
-      (snap) => {
-        const list: Wish[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            authorName: String(data.authorName ?? ''),
-            message: String(data.message ?? ''),
-            shapeId: String(data.shapeId ?? 'christmas-tree'),
-            shapeLabel: String(data.shapeLabel ?? ''),
-            accentColor: String(data.accentColor ?? '#E8C57B'),
-            imageData: typeof data.imageData === 'string' ? data.imageData : undefined,
-            entrance: isEntrance(data.entrance) ? data.entrance : undefined,
-            frame: isFrame(data.frame) ? data.frame : undefined,
-            hearts: typeof data.hearts === 'number' ? data.hearts : undefined,
-            status: (data.status as WishStatus) || 'pending',
-            pinned: Boolean(data.pinned),
-            createdAt: data.createdAt ?? null,
-            updatedAt: data.updatedAt ?? null,
-          };
-        });
-        setWishes(list);
-        setLoading(false);
-      },
-      (error) => {
-        handleFirestoreError(error, OperationType.LIST, path);
-      },
+      (snap) => setWishes(snap.docs.map((d) => docToWish(d)).filter((w) => (w.hearts ?? 0) > 0)),
+      (error) => console.warn('Could not load the ranking', error),
     );
     return unsub;
   }, [enabled]);
 
-  return { wishes, loading };
+  return wishes;
+}
+
+/** Server-side counts (no documents are downloaded): all wishes and pinned wishes. */
+export function useWishCounts() {
+  const [counts, setCounts] = useState<{ total: number; pinned: number } | null>(null);
+  const reload = useCallback(() => {
+    const col = collection(db, 'wishes');
+    Promise.all([getCountFromServer(col), getCountFromServer(query(col, where('pinned', '==', true)))])
+      .then(([all, pinned]) => setCounts({ total: all.data().count, pinned: pinned.data().count }))
+      .catch((e) => console.warn('Could not count wishes', e));
+  }, []);
+  useEffect(() => {
+    reload();
+  }, [reload]);
+  return { counts, reload };
 }
 
 // --- Validated Mutations ---

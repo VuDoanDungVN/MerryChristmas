@@ -1,11 +1,12 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Maximize2, Minimize2, Minus, Plus, QrCode, Rabbit, Turtle, Settings, Volume2, VolumeX } from 'lucide-react';
+import { LogIn, Maximize2, Minimize2, Minus, Plus, QrCode, Rabbit, Turtle, Settings, Volume2, VolumeX } from 'lucide-react';
 import { festiveAudio } from '../lib/christmasAudio';
 import { playlist } from '../lib/playlistPlayer';
 import { CelebrationCanvas, type CelebrationEffect } from './CelebrationCanvas';
 import { GiftBurst, GIFT_REVEAL_S } from './GiftBurst';
 import { RankingPanel } from './RankingPanel';
+import { CrowdLayer } from './CrowdLayer';
 import { ChristmasQr, christmasQrFootprint } from './ChristmasQr';
 import { StarSparkles } from './StarSparkles';
 import { bgGradient, useStageTheme } from '../lib/stageTheme';
@@ -14,6 +15,7 @@ import { ChristmasCountdown } from './StageFestive';
 import { chime, jingle, ting } from '../lib/sfx';
 import { FramedCard } from './FramedCard';
 import { castVote, useVotes } from '../lib/votes';
+import { useTopWishes } from '../hooks/useEventData';
 import { ChristmasShapeGraphic, CHRISTMAS_STICKERS } from '../lib/christmasIcons';
 import { getSubmitUrl, getVoteUrl } from '../lib/submitUrl';
 import { MESSAGE_WHITESPACE } from '../lib/wishStyle';
@@ -26,6 +28,8 @@ interface PublicStageProps {
   customIcons: CustomIcon[];
   /** Signed in with a role (admin / manager): only then is the settings button shown. */
   canManage?: boolean;
+  /** Not signed in (and the sign-in state is known): show the login button next to where the settings button goes. */
+  showLogin?: boolean;
   onNavigateMode: (mode: 'display' | 'submit' | 'admin') => void;
 }
 
@@ -44,7 +48,9 @@ const SPEED_MIN = 0.2;
 const SPEED_MAX = 4;
 const SPEED_STEP = 0.2;
 const MILESTONES = [10, 25, 50, 100, 150, 200, 300, 400, 500];
-const MAX_WISHES = 500; // at most this many wish stickers are on screen at once
+// No cap on wishes. The newest LIVE_WISHES are bouncing stickers (a screen can animate a few hundred DOM elements);
+// older ones are painted on one canvas behind them (CrowdLayer). The more wishes, the smaller the stickers get.
+const LIVE_WISHES = 600;
 const DECOR_COUNT = CHRISTMAS_STICKERS.length;
 // Placeholder stickers leave one by one, in this fixed (pre-shuffled) order, as real wishes arrive.
 const DECOR_ORDER: string[] = (() => {
@@ -283,9 +289,11 @@ export function PublicStage({
   wishesLoading,
   customIcons,
   canManage = false,
+  showLogin = false,
   onNavigateMode,
 }: PublicStageProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const topList = useTopWishes(true); // ranking: most-liked wishes of all time, not just the ones on screen
   const [size, setSize] = useState({ width: 1280, height: 720 });
   const [featured, setFeatured] = useState<Featured | null>(null);
   const [tick, setTick] = useState(0);
@@ -617,17 +625,25 @@ export function PublicStage({
 
   // Every wish plus the full decorative set drifts through the whole frame.
   // Positions are pure functions of (sticker id, wall-clock time), so every screen shows the same scene.
-  const drifters = useMemo(() => {
-    const decor = DECOR_ORDER.slice(decorBase).map((id) => makeDrifter(`decor-${id}`, id, null));
-    const wishList = [...wishes]
-      .sort(
+  const sortedWishes = useMemo(
+    () =>
+      [...wishes].sort(
         (a, b) =>
           (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0) || a.id.localeCompare(b.id),
-      )
-      .slice(-MAX_WISHES)
+      ),
+    [wishes],
+  );
+  const crowdWishes = useMemo(
+    () => (sortedWishes.length > LIVE_WISHES ? sortedWishes.slice(0, sortedWishes.length - LIVE_WISHES) : []),
+    [sortedWishes],
+  );
+  const drifters = useMemo(() => {
+    const decor = DECOR_ORDER.slice(decorBase).map((id) => makeDrifter(`decor-${id}`, id, null));
+    const wishList = sortedWishes
+      .slice(-LIVE_WISHES)
       .map((w) => makeDrifter(`wish-${w.id}`, w.shapeId, w));
     return [...decor, ...wishList];
-  }, [wishes, decorBase]);
+  }, [sortedWishes, decorBase]);
 
   // Sticker size: the more stickers, the smaller, and never so big that the discs jam the screen.
   const stickerSize = Math.min(
@@ -1048,6 +1064,11 @@ export function PublicStage({
       />
       <Snowflakes intensity={settings.snowIntensity} width={width} light={palette.isLight} extra={Math.min(40, Math.floor(wishes.length / 2))} />
 
+      {/* Older wishes (beyond the live stickers), painted once */}
+      {crowdWishes.length > 0 && (
+        <CrowdLayer wishes={crowdWishes} customIcons={customIcons} width={width} height={height} dim={Boolean(featured?.burst)} />
+      )}
+
       {/* Sticker wall */}
       <div ref={wallRef} className="absolute inset-0" style={{ transition: 'opacity 300ms' }}>
         {drifters.map((d, i) => {
@@ -1169,7 +1190,7 @@ export function PublicStage({
           open={rankOpen}
           onToggle={() => setRankOpen((v) => !v)}
           voteUrl={voteUrl}
-          wishes={wishes}
+          wishes={topList}
           top={lightsH + 8}
           width={width}
           height={height}
@@ -1408,6 +1429,11 @@ export function PublicStage({
         <ControlButton label="メッセージ送信ページ" onClick={() => onNavigateMode('submit')}>
           <QrCode className="w-4 h-4" />
         </ControlButton>
+        {showLogin && (
+          <ControlButton label="ログイン" onClick={() => onNavigateMode('admin')}>
+            <LogIn className="w-4 h-4" />
+          </ControlButton>
+        )}
         {canManage && (
           <ControlButton label="管理" onClick={() => onNavigateMode('admin')}>
             <Settings className="w-4 h-4" />

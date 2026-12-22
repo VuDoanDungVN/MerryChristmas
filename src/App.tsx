@@ -103,6 +103,7 @@ function EventWorkspace() {
         wishesLoading={approvedLoading}
         customIcons={customIcons}
         canManage={auth.role !== null}
+        showLogin={auth.ready && auth.role === null}
         onNavigateMode={handleNavigateMode}
       />
     );

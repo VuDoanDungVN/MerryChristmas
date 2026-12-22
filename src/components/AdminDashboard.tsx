@@ -3,6 +3,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
   LogOut,
@@ -29,8 +31,9 @@ import {
   submitGuestWish,
   toggleCustomIconActive,
   updateWishModeration,
-  useAllWishesForAdmin,
+  useWishCounts,
 } from '../hooks/useEventData';
+import { useWishPages, WISH_PAGE_SIZE } from '../hooks/useWishPages';
 import { CHRISTMAS_TRACKS } from '../lib/christmasAudio';
 import { getSubmitUrl } from '../lib/submitUrl';
 import type { Role } from '../lib/auth';
@@ -131,7 +134,30 @@ export function AdminDashboard({
   const [searchQuery, setSearchQuery] = useState('');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
-  const { wishes, loading: wishesLoading } = useAllWishesForAdmin(true);
+  // The message list is paged on the server (20 per page, name prefix search) and the totals are server-side
+  // counts, so the admin never downloads the whole list.
+  const {
+    wishes,
+    loading: wishesLoading,
+    error: wishesError,
+    page: wishPage,
+    term: wishTerm,
+    hasPrev,
+    hasNext,
+    next: nextPage,
+    prev: prevPage,
+    search: searchWishes,
+    refresh: refreshWishes,
+    patchWish,
+    removeWish,
+  } = useWishPages();
+  const { counts, reload: reloadCounts } = useWishCounts();
+
+  // Search only after typing stops, and never for an unchanged term (no needless requests).
+  useEffect(() => {
+    const t = window.setTimeout(() => searchWishes(searchQuery.trim()), 600);
+    return () => window.clearTimeout(t);
+  }, [searchQuery, searchWishes]);
 
   // Local draft for Stage Customizer
   const [draftSettings, setDraftSettings] = useState<Omit<StageSettings, 'updatedAt'>>({
@@ -191,22 +217,14 @@ export function AdminDashboard({
     }, 3500);
   };
 
-  const filteredWishes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return wishes.filter((w) => {
-      if (!q) return true;
-      return (
-        w.authorName.toLowerCase().includes(q) ||
-        w.message.toLowerCase().includes(q) ||
-        w.shapeLabel.toLowerCase().includes(q)
-      );
-    });
-  }, [wishes, searchQuery]);
+  const filteredWishes = wishes;
 
   // --- Handlers ---
   const handleTogglePin = async (wish: Wish) => {
     try {
       await updateWishModeration(wish, { pinned: !wish.pinned });
+      patchWish(wish.id, { pinned: !wish.pinned });
+      reloadCounts();
       showToast(!wish.pinned ? 'メッセージを画面にピン留めしました。' : 'ピン留めを解除しました。');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'ピン留めできません。');
@@ -216,6 +234,8 @@ export function AdminDashboard({
   const handleDeleteWish = async (wishId: string) => {
     try {
       await deleteWishById(wishId);
+      removeWish(wishId);
+      reloadCounts();
       showToast('メッセージを削除しました。');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'メッセージを削除できません。');
@@ -235,6 +255,8 @@ export function AdminDashboard({
         accentColor: '#E8C57B',
       });
       setQuickMessage('');
+      refreshWishes(); // the new wish is on page 1
+      reloadCounts();
       showToast('管理者のメッセージをメイン画面に表示しました。');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'メッセージを投稿できません。');
@@ -508,13 +530,13 @@ export function AdminDashboard({
                 <div>
                   <div className="text-xs text-slate-400">メッセージ総数</div>
                   <div className="text-2xl font-semibold text-amber-300 tabular-nums mt-0.5">
-                    {wishes.length}
+                    {counts ? counts.total : '…'}
                   </div>
                 </div>
                 <div>
                   <div className="text-xs text-slate-400">ピン留め中</div>
                   <div className="text-2xl font-semibold text-emerald-400 tabular-nums mt-0.5">
-                    {wishes.filter((w) => w.pinned).length}
+                    {counts ? counts.pinned : '…'}
                   </div>
                 </div>
               </div>
@@ -529,7 +551,7 @@ export function AdminDashboard({
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="名前または内容で検索…"
+                      placeholder="名前で検索 (先頭一致)…"
                       className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-800 bg-slate-900 text-xs text-slate-100 focus:outline-none focus:border-amber-200"
                     />
                   </div>
@@ -542,6 +564,8 @@ export function AdminDashboard({
                   <div className="p-8 text-center text-sm text-slate-400">
                     メッセージを読み込み中…
                   </div>
+                ) : wishesError ? (
+                  <div className="p-8 text-center text-sm text-red-300">{wishesError}</div>
                 ) : filteredWishes.length === 0 ? (
                   <div className="p-10 text-center text-sm text-slate-400">
                     メッセージがありません。
@@ -617,6 +641,34 @@ export function AdminDashboard({
                   </div>
                 )}
               </div>
+
+              {/* Pagination: 20 per page, one request per page */}
+              {(hasPrev || hasNext) && (
+                <nav className="flex items-center justify-between gap-3" aria-label="ページ送り">
+                  <button
+                    type="button"
+                    onClick={prevPage}
+                    disabled={!hasPrev || wishesLoading}
+                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-35 cursor-pointer disabled:cursor-default"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    前へ
+                  </button>
+                  <span className="text-xs text-slate-300 tabular-nums">
+                    {wishPage + 1} ページ
+                    <span className="text-slate-500"> ({WISH_PAGE_SIZE}件ずつ{wishTerm ? `・「${wishTerm}」で検索中` : ''})</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={nextPage}
+                    disabled={!hasNext || wishesLoading}
+                    className="inline-flex items-center gap-1 px-3.5 py-2 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-35 cursor-pointer disabled:cursor-default"
+                  >
+                    次へ
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </nav>
+              )}
 
               {/* Quick Admin Broadcast Form */}
               <form
