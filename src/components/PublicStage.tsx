@@ -41,6 +41,8 @@ const FEATURE_MS = 5000;
 const IDLE_MS = 10000;
 const SCALE_KEY = 'noel-sticker-scale-v3';
 const QR_SCALE_KEY = 'noel-qr-scale-v1';
+const MSG_FONT_KEY = 'noel-msg-font-v1';
+const MSG_BOX_KEY = 'noel-msg-box-v1';
 const SCALE_DEFAULT = 0.8; // 80% on PC and phones
 const SCALE_DEFAULT_MOBILE = 0.8;
 const SCALE_MIN = 0.5;
@@ -340,6 +342,14 @@ export function PublicStage({
     return v >= 0.5 && v <= 2.5 ? v : null;
   });
   const [qrHint, setQrHint] = useState(false);
+  // Wish text size / card width chosen on this device (null = follow the admin's setting).
+  const readLocal = (key: string) => {
+    const v = Number(window.localStorage.getItem(key));
+    return v >= 0.5 && v <= 2 ? v : null;
+  };
+  const [msgFontLocal, setMsgFontLocal] = useState<number | null>(() => readLocal(MSG_FONT_KEY));
+  const [msgBoxLocal, setMsgBoxLocal] = useState<number | null>(() => readLocal(MSG_BOX_KEY));
+  const [msgHint, setMsgHint] = useState<'font' | 'width' | null>(null);
   const [iconSpeed, setIconSpeed] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem(SPEED_KEY));
     return Number.isFinite(saved) && saved >= SPEED_MIN && saved <= SPEED_MAX ? saved : SPEED_DEFAULT;
@@ -659,6 +669,26 @@ export function PublicStage({
     const t = window.setTimeout(() => setQrHint(false), 1500);
     return () => window.clearTimeout(t);
   }, [qrHint, qrLocal]);
+
+  const changeMsg = (kind: 'font' | 'width', delta: number) => {
+    const set = kind === 'font' ? setMsgFontLocal : setMsgBoxLocal;
+    const key = kind === 'font' ? MSG_FONT_KEY : MSG_BOX_KEY;
+    const base = kind === 'font' ? settings.messageFontScale : settings.messageBoxScale;
+    set((prev) => {
+      const next = Math.round(Math.min(2, Math.max(0.5, (prev ?? base ?? 1) + delta)) * 20) / 20;
+      window.localStorage.setItem(key, String(next));
+      return next;
+    });
+    setSpeedHint(false);
+    setScaleHint(false);
+    setQrHint(false);
+    setMsgHint(kind);
+  };
+  useEffect(() => {
+    if (!msgHint) return;
+    const t = window.setTimeout(() => setMsgHint(null), 1500);
+    return () => window.clearTimeout(t);
+  }, [msgHint, msgFontLocal, msgBoxLocal]);
 
   const compact = width < 520;
 
@@ -1063,25 +1093,47 @@ export function PublicStage({
   }, [physDrifters, stickerSize, width, height, lightsH, vmin, qrSize, qrK, settings.orbitSpeed, settings.showQrCode, iconSpeed, compact]);
 
   const landscape = width / height > 1.15;
-  const featuredStickerH = landscape
-    ? Math.min(height * 0.62, width * 0.34)
-    : Math.min(height * 0.36, width * 0.78);
-  const cardW = landscape ? Math.min(width * 0.46, 760) : Math.min(width * 0.9, 640);
+  // Room kept free at the bottom for the QR block, and at the sides for the open ranking drawer,
+  // so a wish shown in the middle never hides (or sits under) a code that people want to scan.
+  const qrReserve = settings.showQrCode ? Math.min(height * 0.4, qrFootBase.total * qrK + 24) : 0;
+  const rankReserve = SHOW_RANKING && !compact && width >= 760 && rankOpen ? Math.round(Math.min(310, Math.max(200, width * 0.2))) + 24 : 0;
+  const usableW = width - 2 * rankReserve;
+  const msgScale = msgFontLocal ?? (settings.messageFontScale || 1);
+  const boxScale = msgBoxLocal ?? (settings.messageBoxScale || 1);
+  const msgLines = Math.max(1, Math.min(5, Math.round(settings.messageLines || 2)));
+  const featuredStickerH = Math.max(
+    80,
+    Math.min(
+      landscape ? Math.min(height * 0.62, usableW * 0.34) : Math.min(height * 0.36, usableW * 0.78),
+      height - lightsH - qrReserve - (landscape ? 70 : 280),
+    ),
+  );
+  const cardW = Math.min(
+    landscape ? usableW * 0.94 - featuredStickerH - width * 0.03 : usableW * 0.96,
+    (landscape ? Math.min(usableW * 0.46, 760) : Math.min(usableW * 0.9, 640)) * boxScale,
+  );
 
-  // Layout of a freshly sent wish: sticker over a message card, centred on the screen.
-  const burstStickerH = Math.max(90, Math.min(height * 0.34, width * 0.5, 460));
-  const burstCardW = Math.min(width * 0.88, 640);
+  // Layout of a freshly sent wish: sticker over a message card, centred in the space above the QR.
+  const burstCardW = Math.min(usableW * 0.96, Math.min(usableW * 0.88, 640) * boxScale);
   const burstPad = Math.max(14, vmin * 0.032);
   const burstMsgStyle = featured ? wishMessageStyle(featured.wish.message, vmin) : { fontSize: 18 };
-  const burstFont = Number(burstMsgStyle.fontSize) || 18;
+  const burstFont = (Number(burstMsgStyle.fontSize) || 18) * msgScale;
   const burstLines = featured
     ? featured.wish.message
         .split('\n')
         .reduce((n, line) => n + Math.max(1, Math.ceil(line.length / Math.max(6, (burstCardW - 2 * burstPad) / (burstFont * 0.95)))), 0)
     : 1;
-  const burstBoxH = Math.max(Math.max(86, vmin * 0.16), Math.min(2, burstLines) * burstFont * 1.25 + 2 * burstPad);
+  const burstBoxH = Math.max(Math.max(86, vmin * 0.16), Math.min(msgLines, burstLines) * burstFont * 1.25 + 2 * burstPad);
+  const burstRegionTop = lightsH + 8;
+  const burstRegionBottom = height - qrReserve - 8;
+  const burstStickerH = Math.max(
+    60,
+    Math.min(height * 0.34, usableW * 0.5, 460, burstRegionBottom - burstRegionTop - 46 - burstBoxH),
+  );
   const burstTotalH = burstStickerH + 46 + burstBoxH;
-  const burstCy = Math.min(height * 0.48, Math.max(burstTotalH / 2 + lightsH * 0.5, height * 0.4));
+  const burstCy = qrReserve
+    ? Math.max(burstTotalH / 2 + burstRegionTop, (burstRegionTop + burstRegionBottom) / 2)
+    : Math.min(height * 0.48, Math.max(burstTotalH / 2 + lightsH * 0.5, height * 0.4));
   burstCenterRef.current = { x: width / 2, y: burstCy - burstTotalH / 2 + burstStickerH / 2 };
   pushRectRef.current =
     featured?.burst
@@ -1237,6 +1289,7 @@ export function PublicStage({
           open={rankOpen}
           onToggle={() => setRankOpen((v) => !v)}
           voteUrl={voteUrl}
+          raised={Boolean(featured)}
           wishes={topList}
           top={lightsH + 8}
           width={width}
@@ -1250,7 +1303,18 @@ export function PublicStage({
 
       {/* QR code: bottom centre, dressed for Christmas (the code itself stays on a plain white card) */}
       {settings.showQrCode && (
-        <div className="absolute left-1/2 -translate-x-1/2 z-20" style={{ bottom: 12, transform: `scale(${qrK})`, transformOrigin: '50% 100%' }}>
+        <div
+          className="absolute left-1/2 -translate-x-1/2"
+          style={{
+            bottom: 12,
+            transform: `scale(${qrK})`,
+            transformOrigin: '50% 100%',
+            // above the wish overlay (z-30) so it stays sharp and scannable while a wish is shown
+            zIndex: featured ? 32 : 20,
+            filter: featured ? 'drop-shadow(0 0 14px rgba(255,224,130,0.85))' : undefined,
+            transition: 'filter 0.4s',
+          }}
+        >
           <ChristmasQr value={submitUrl} size={qrSize} logo={SHOW_LOGO} light={palette.isLight} caption="QRコードでメッセージを送ろう" />
         </div>
       )}
@@ -1352,6 +1416,7 @@ export function PublicStage({
                   <FitMessage
                     text={featured.wish.message}
                     fontSize={burstFont}
+                    lines={msgLines}
                     className={featured.wish.message.length > 100 ? '' : 'stage-script'}
                   />
                 </FramedCard>
@@ -1367,7 +1432,7 @@ export function PublicStage({
           <motion.div
             key={`spot-${featured.nonce}`}
             className="absolute inset-0 z-30 flex items-center justify-center p-4 cursor-pointer"
-            style={{ background: `rgba(${palette.scrim},${palette.isLight ? 0.7 : 0.62})`, backdropFilter: 'blur(2px)' }}
+            style={{ paddingBottom: qrReserve + 16, paddingTop: lightsH, background: `rgba(${palette.scrim},${palette.isLight ? 0.7 : 0.62})`, backdropFilter: 'blur(2px)' }}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -1422,7 +1487,8 @@ export function PublicStage({
                 >
                   <FitMessage
                     text={featured.wish.message}
-                    fontSize={Number(wishMessageStyle(featured.wish.message, vmin).fontSize) || 18}
+                    fontSize={(Number(wishMessageStyle(featured.wish.message, vmin).fontSize) || 18) * msgScale}
+                    lines={msgLines}
                     className={featured.wish.message.length > 100 ? '' : 'stage-script'}
                   />
                 </FramedCard>
@@ -1443,9 +1509,13 @@ export function PublicStage({
         )}
       </AnimatePresence>
 
-      {(scaleHint || speedHint || qrHint) && (
+      {(scaleHint || speedHint || qrHint || msgHint) && (
         <div className="absolute left-1/2 top-[14%] -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-black/55 text-white text-sm font-medium pointer-events-none" style={{ color: '#fff' }}>
-          {qrHint
+          {msgHint
+            ? msgHint === 'font'
+              ? `メッセージの文字サイズ: ${Math.round(msgScale * 100)}%`
+              : `メッセージ枠の幅: ${Math.round(boxScale * 100)}%`
+            : qrHint
             ? `QRコードのサイズ: ${Math.round(qrK * 100)}%`
             : speedHint
             ? `動きの速さ: ${Math.round(iconSpeed * 100)}%`
@@ -1479,6 +1549,18 @@ export function PublicStage({
             </ControlButton>
           </>
         )}
+        <ControlButton label="メッセージの文字を小さく" onClick={() => changeMsg('font', -0.1)}>
+          <span className="text-[11px] font-bold leading-none">A-</span>
+        </ControlButton>
+        <ControlButton label="メッセージの文字を大きく" onClick={() => changeMsg('font', 0.1)}>
+          <span className="text-[13px] font-bold leading-none">A+</span>
+        </ControlButton>
+        <ControlButton label="メッセージ枠を狭く" onClick={() => changeMsg('width', -0.1)}>
+          <span className="text-[11px] font-bold leading-none">↔-</span>
+        </ControlButton>
+        <ControlButton label="メッセージ枠を広く" onClick={() => changeMsg('width', 0.1)}>
+          <span className="text-[11px] font-bold leading-none">↔+</span>
+        </ControlButton>
         <ControlButton label={musicPlaying ? '音楽オフ' : '音楽オン'} onClick={toggleMusic}>
           {musicPlaying ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
         </ControlButton>

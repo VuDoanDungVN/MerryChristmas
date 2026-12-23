@@ -317,6 +317,9 @@ export async function saveStageSettings(next: Omit<StageSettings, 'updatedAt'>) 
     showQrCode: Boolean(next.showQrCode),
     allowPhotoUpload: Boolean(next.allowPhotoUpload),
     qrScale: Math.round(Math.min(2.5, Math.max(0.5, Number(next.qrScale) || 1)) * 100) / 100,
+    messageFontScale: Math.round(Math.min(2, Math.max(0.5, Number(next.messageFontScale) || 1)) * 100) / 100,
+    messageBoxScale: Math.round(Math.min(2, Math.max(0.5, Number(next.messageBoxScale) || 1)) * 100) / 100,
+    messageLines: Math.round(Math.min(5, Math.max(1, Number(next.messageLines) || 2))),
     disabledBuiltInIds: next.disabledBuiltInIds.slice(0, VALIDATION_LIMITS.DISABLED_BUILT_IN_MAX),
     updatedAt: serverTimestamp(),
   };

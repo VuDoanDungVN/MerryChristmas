@@ -178,6 +178,9 @@ service cloud.firestore {
         'showQrCode',
         'allowPhotoUpload',
         'qrScale',
+        'messageFontScale',
+        'messageLines',
+        'messageBoxScale',
         'disabledBuiltInIds',
         'updatedAt'
       ]) &&
@@ -196,6 +199,9 @@ service cloud.firestore {
       data.showQrCode is bool &&
       (!('allowPhotoUpload' in data) || data.allowPhotoUpload is bool) &&
       (!('qrScale' in data) || (data.qrScale is number && data.qrScale >= 0.5 && data.qrScale <= 2.5)) &&
+      (!('messageFontScale' in data) || (data.messageFontScale is number && data.messageFontScale >= 0.5 && data.messageFontScale <= 2)) &&
+      (!('messageLines' in data) || (data.messageLines is int && data.messageLines >= 1 && data.messageLines <= 5)) &&
+      (!('messageBoxScale' in data) || (data.messageBoxScale is number && data.messageBoxScale >= 0.5 && data.messageBoxScale <= 2)) &&
       isValidDisabledBuiltInIds(data.disabledBuiltInIds) &&
       data.updatedAt is timestamp;
     }

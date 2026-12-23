@@ -44,6 +44,7 @@ export function RankingPanel({
   vmin,
   voteUrl,
   renderIcon,
+  raised = false,
 }: {
   wishes: Wish[];
   open: boolean;
@@ -54,6 +55,8 @@ export function RankingPanel({
   vmin: number;
   voteUrl: string;
   renderIcon: (w: Wish) => React.ReactNode;
+  /** Sit above the full-screen wish overlay so the vote QR stays scannable. */
+  raised?: boolean;
 }) {
   const { palette } = useStageTheme();
   const ranked = useMemo(() => topWishes(wishes), [wishes]);
@@ -70,8 +73,8 @@ export function RankingPanel({
 
   return (
     <motion.div
-      className="absolute z-20 pointer-events-none select-none"
-      style={{ left: LEFT_GAP, top, width: panelW }}
+      className="absolute pointer-events-none select-none"
+      style={{ left: LEFT_GAP, top, width: panelW, zIndex: raised ? 32 : 20 }}
       initial={false}
       animate={{ x: open ? 0 : closedX }}
       transition={

@@ -80,6 +80,12 @@ export interface StageSettings {
   allowPhotoUpload: boolean;
   /** Size of the QR block on the main screen, 0.5–2.5 (1 = normal). */
   qrScale: number;
+  /** Font size multiplier of the wish text on the main screen, 0.5–2 (1 = normal). */
+  messageFontScale: number;
+  /** Most lines the wish text may use on the main screen, 1–5 (text shrinks to fit). */
+  messageLines: number;
+  /** Width multiplier of the wish card on the main screen, 0.5–2 (1 = normal). */
+  messageBoxScale: number;
   disabledBuiltInIds: string[];
   updatedAt: Timestamp | null;
 }
@@ -207,6 +213,9 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   showQrCode: true,
   allowPhotoUpload: false,
   qrScale: 1,
+  messageFontScale: 1,
+  messageLines: 2,
+  messageBoxScale: 1,
   disabledBuiltInIds: [],
   updatedAt: null,
 };
