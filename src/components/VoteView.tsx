@@ -20,6 +20,9 @@ export function VoteView({ settings, customIcons }: { settings: StageSettings; c
   const { wishes, loading, error, page, term, hasPrev, hasNext, next, prev, search, refresh, bumpHeart } = useWishPages();
   const [text, setText] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  // A wish is opened (its full text shown) before it can be voted for; the list itself has no vote button.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const openWish = openId ? wishes.find((w) => w.id === openId) ?? null : null;
   const topRef = useRef<HTMLDivElement | null>(null);
 
   // Search only after the user stops typing (and never for an unchanged term), so typing does not spam the API.
@@ -29,6 +32,7 @@ export function VoteView({ settings, customIcons }: { settings: StageSettings; c
   }, [text, search]);
 
   const go = (fn: () => void) => {
+    setOpenId(null);
     fn();
     topRef.current?.scrollIntoView({ block: 'start' });
   };
@@ -51,7 +55,7 @@ export function VoteView({ settings, customIcons }: { settings: StageSettings; c
         style={{ background: `color-mix(in srgb, ${palette.bg[2]} 92%, transparent)`, borderBottom: `1px solid ${palette.panelBorder}` }}
       >
         <h1 className="text-center text-lg font-bold">🎄 {settings.eventTitle}</h1>
-        <p className="text-center text-xs text-white/80 mt-0.5">みんなのメッセージに ❤ で投票しよう</p>
+        <p className="text-center text-xs text-white/80 mt-0.5">メッセージをタップして内容を読んでから ❤ で投票しよう</p>
         <div className="mt-2.5 flex items-center justify-between gap-2">
           <div
             className="px-3 py-1.5 rounded-full text-sm font-bold"
@@ -114,39 +118,31 @@ export function VoteView({ settings, customIcons }: { settings: StageSettings; c
         )}
         {wishes.map((w, i) => {
           const voted = votedIds.includes(w.id);
-          const disabled = voted;
           return (
-            <motion.article
+            <motion.button
               key={w.id}
+              type="button"
+              onClick={() => setOpenId(w.id)}
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: Math.min(i, 8) * 0.04 }}
-              className="flex items-center gap-3 rounded-2xl p-3"
+              className="flex items-center gap-3 rounded-2xl p-3 text-left w-full cursor-pointer active:scale-[0.99] transition-transform"
               style={{ background: palette.card, color: palette.cardText, border: `1px solid ${palette.panelBorder}` }}
+              aria-label={`${w.authorName}さんのメッセージを開く`}
             >
               <div className="shrink-0 relative" style={{ width: 64, height: 64 }}>
                 <WishGraphic wish={w} shapeId={w.shapeId} customIcons={customIcons} className="w-full h-full" />
               </div>
               <div className="min-w-0 flex-1">
                 <div className="font-semibold text-sm truncate">{w.authorName}</div>
-                <p className="text-sm text-white/90 leading-snug break-words" style={MESSAGE_WHITESPACE}>{w.message}</p>
+                <p className="text-sm text-white/90 leading-snug line-clamp-2 break-words" style={MESSAGE_WHITESPACE}>{w.message}</p>
+                <div className="text-[11px] text-white/60 mt-0.5">タップして開く</div>
               </div>
-              <button
-                type="button"
-                onClick={() => vote(w)}
-                disabled={disabled}
-                aria-label={voted ? '投票済み' : '投票する'}
-                className="shrink-0 min-w-[64px] min-h-[56px] rounded-2xl flex flex-col items-center justify-center cursor-pointer disabled:cursor-default active:scale-95 transition-transform"
-                style={
-                  voted
-                    ? { background: 'rgba(255,77,109,0.25)', border: '1px solid #ff4d6d', color: palette.cardText }
-                    : { background: 'rgba(128,128,128,0.2)', border: '1px solid rgba(128,128,128,0.45)', color: palette.cardText }
-                }
-              >
+              <div className="shrink-0 min-w-[48px] flex flex-col items-center justify-center">
                 <span className="text-xl leading-none">{voted ? '❤️' : '🤍'}</span>
                 <span className="text-xs font-bold tabular-nums mt-0.5">{w.hearts ?? 0}</span>
-              </button>
-            </motion.article>
+              </div>
+            </motion.button>
           );
         })}
 
@@ -181,9 +177,65 @@ export function VoteView({ settings, customIcons }: { settings: StageSettings; c
         <div className="h-16" />
       </main>
 
+      {openWish && (
+        <div
+          className="fixed inset-0 z-30 flex items-end sm:items-center justify-center p-3"
+          style={{ background: 'rgba(0,0,0,0.6)' }}
+          onClick={() => setOpenId(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <motion.div
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            className="relative w-full max-w-md max-h-[88vh] overflow-y-auto rounded-3xl p-5 flex flex-col items-center text-center"
+            style={{ background: palette.card, color: palette.cardText, border: `1px solid ${palette.panelBorder}` }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setOpenId(null)}
+              aria-label="閉じる"
+              className="absolute right-3 top-3 w-9 h-9 flex items-center justify-center rounded-full cursor-pointer"
+              style={{ background: 'rgba(128,128,128,0.22)' }}
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div style={{ width: 120, height: 120 }}>
+              <WishGraphic wish={openWish} shapeId={openWish.shapeId} customIcons={customIcons} className="w-full h-full" />
+            </div>
+            <div className="mt-2 font-bold text-base break-words max-w-full">{openWish.authorName}</div>
+            <p className="mt-2 text-base leading-relaxed break-words text-white/95" style={MESSAGE_WHITESPACE}>
+              {openWish.message}
+            </p>
+            {(() => {
+              const voted = votedIds.includes(openWish.id);
+              return (
+                <button
+                  type="button"
+                  onClick={() => vote(openWish)}
+                  disabled={voted}
+                  className="mt-5 min-h-[52px] px-6 rounded-full inline-flex items-center gap-2 text-base font-bold cursor-pointer disabled:cursor-default active:scale-95 transition-transform"
+                  style={
+                    voted
+                      ? { background: 'rgba(255,77,109,0.25)', border: '1px solid #ff4d6d', color: palette.cardText }
+                      : { background: palette.accent, color: palette.accentText }
+                  }
+                >
+                  <span className="text-xl leading-none">{voted ? '❤️' : '🤍'}</span>
+                  <span>{voted ? '投票済み' : '投票する'}</span>
+                  <span className="tabular-nums">{openWish.hearts ?? 0}</span>
+                </button>
+              );
+            })()}
+            <p className="mt-2 text-[11px] text-white/60">同じメッセージには1票だけ・取り消しはできません</p>
+          </motion.div>
+        </div>
+      )}
+
       {toast && (
         <div
-          className="fixed left-1/2 -translate-x-1/2 bottom-6 z-20 px-4 py-2 rounded-full text-sm font-semibold shadow-lg"
+          className="fixed left-1/2 -translate-x-1/2 bottom-6 z-40 px-4 py-2 rounded-full text-sm font-semibold shadow-lg"
           style={{ background: palette.accent, color: palette.accentText }}
           role="status"
         >

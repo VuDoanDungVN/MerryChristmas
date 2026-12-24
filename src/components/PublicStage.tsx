@@ -14,7 +14,6 @@ import { MirrorStrip, rng, Snowflakes } from './StageBackdrop';
 import { ChristmasCountdown } from './StageFestive';
 import { chime, jingle, ting } from '../lib/sfx';
 import { FramedCard } from './FramedCard';
-import { castVote, useVotes } from '../lib/votes';
 import { useTopWishes } from '../hooks/useEventData';
 import { ChristmasShapeGraphic, CHRISTMAS_STICKERS } from '../lib/christmasIcons';
 import { getSubmitUrl, getVoteUrl } from '../lib/submitUrl';
@@ -147,46 +146,17 @@ function WishPhoto({ src, className, plain }: { src: string; className?: string;
   );
 }
 
-function HeartButton({
-  wish,
-  vmin,
-  likedBase,
-  onLike,
-}: {
-  wish: Wish;
-  vmin: number;
-  likedBase: Record<string, number>;
-  onLike: (w: Wish) => void;
-}) {
-  const base = likedBase[wish.id];
-  useVotes(); // re-render when this device votes (also from another tab)
-  const liked = base !== undefined || (() => {
-    try {
-      return window.localStorage.getItem(`noel-liked-${wish.id}`) === '1';
-    } catch {
-      return false;
-    }
-  })();
-  const count = base !== undefined ? Math.max(wish.hearts ?? 0, base + 1) : (wish.hearts ?? 0);
+/** Heart count of the wish on show. Display only: voting is done from the vote page (reached by the QR code). */
+function HeartCount({ wish, vmin }: { wish: Wish; vmin: number }) {
   const fs = Math.max(16, Math.min(30, vmin * 0.04));
   return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onLike(wish);
-      }}
-      disabled={liked}
-      title={liked ? '投票済みです(取り消しはできません)' : undefined}
-      className="self-center mt-3 inline-flex items-center gap-2 rounded-full cursor-pointer disabled:cursor-default active:scale-95 transition-transform"
+    <div
+      className="self-center mt-3 inline-flex items-center gap-2 rounded-full pointer-events-none select-none"
       style={{ padding: `${fs * 0.3}px ${fs * 0.9}px`, background: 'rgba(0,0,0,0.35)', fontSize: fs, color: '#fff' }}
-      aria-label="いいね"
     >
-      <span style={{ color: liked ? '#ff4d6d' : '#ffd0d8', filter: liked ? 'drop-shadow(0 0 6px #ff4d6d)' : undefined }}>
-        {liked ? '❤️' : '🤍'}
-      </span>
-      <span className="tabular-nums font-semibold">{count}</span>
-    </button>
+      <span style={{ color: '#ffd0d8' }}>🤍</span>
+      <span className="tabular-nums font-semibold">{wish.hearts ?? 0}</span>
+    </div>
   );
 }
 
@@ -323,8 +293,6 @@ export function PublicStage({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [milestone, setMilestone] = useState<{ n: number; key: number } | null>(null);
   const [xmas, setXmas] = useState(false);
-  // Hearts given on this screen: wish id -> hearts it had when liked (so the count rises at once).
-  const [likedBase, setLikedBase] = useState<Record<string, number>>({});
   const prevCountRef = useRef<number | null>(null);
   const [landedIds, setLandedIds] = useState<Set<string>>(new Set());
   const [iconScale, setIconScale] = useState<number>(() => {
@@ -1492,17 +1460,7 @@ export function PublicStage({
                     className={featured.wish.message.length > 100 ? '' : 'stage-script'}
                   />
                 </FramedCard>
-                <HeartButton
-                  wish={featured.wish}
-                  vmin={vmin}
-                  likedBase={likedBase}
-                  onLike={(w) => {
-                    if (likedBase[w.id] !== undefined) return;
-                    // One vote per wish per device, no undo (shared with the vote page).
-                    if (!castVote(w.id)) return;
-                    setLikedBase((m) => ({ ...m, [w.id]: w.hearts ?? 0 }));
-                  }}
-                />
+                <HeartCount wish={featured.wish} vmin={vmin} />
               </div>
             </motion.div>
           </motion.div>
