@@ -44,7 +44,8 @@ export function useAuth() {
   useEffect(() => {
     let cancelled = false;
     const off = onAuthStateChanged(auth, (user) => {
-      if (!user) {
+      // Guests who only voted hold an anonymous Firebase identity; they are still guests here.
+      if (!user || user.isAnonymous) {
         setState({ ready: true, user: null, role: null, name: null });
         return;
       }

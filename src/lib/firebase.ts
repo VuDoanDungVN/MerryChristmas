@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { getAuth, signInAnonymously, type User } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -7,6 +7,25 @@ const app = initializeApp(firebaseConfig);
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+let voterPromise: Promise<User> | null = null;
+
+/**
+ * Gives this browser a Firebase identity (anonymous, invisible to the guest) the first time it needs one.
+ * Votes are recorded per uid, so the server can refuse a second vote for the same wish.
+ * A signed-in staff member simply keeps their own account.
+ */
+export function ensureVoter(): Promise<User> {
+  if (!voterPromise) {
+    voterPromise = (async () => {
+      await auth.authStateReady();
+      return auth.currentUser ?? (await signInAnonymously(auth)).user;
+    })().finally(() => {
+      voterPromise = null;
+    });
+  }
+  return voterPromise;
+}
 
 export enum OperationType {
   CREATE = 'create',

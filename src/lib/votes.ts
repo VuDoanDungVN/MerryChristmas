@@ -3,7 +3,8 @@ import { addWishHeart } from '../hooks/useEventData';
 
 /**
  * A device may vote (❤) for any number of wishes, but only once per wish, and a vote cannot be taken back.
- * (Kept in this browser's localStorage, so it is a guide for an event, not strict fraud protection.)
+ * This browser remembers it in localStorage (instant UI), and the server enforces it per Firebase identity:
+ * each vote is a document wishes/{id}/votes/{uid} (anonymous sign-in happens silently on the first vote).
  */
 const DEVICE_KEY = 'noel-device-id';
 const VOTES_KEY = 'noel-votes-v1';
@@ -67,7 +68,18 @@ export function castVote(wishId: string): boolean {
     return false;
   }
   window.dispatchEvent(new Event(CHANGE_EVENT));
-  void addWishHeart(wishId);
+  void addWishHeart(wishId).then((result) => {
+    if (result !== 'failed') return;
+    // Nothing reached the server: give the vote back so it can be tried again.
+    try {
+      const left = getVotedIds().filter((x) => x !== wishId);
+      window.localStorage.setItem(VOTES_KEY, JSON.stringify(left));
+      window.localStorage.removeItem(`noel-liked-${wishId}`);
+    } catch {
+      // ignore
+    }
+    window.dispatchEvent(new Event(CHANGE_EVENT));
+  });
   return true;
 }
 

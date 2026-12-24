@@ -18,7 +18,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { isEntrance, isFrame, normalizeMessage, type Entrance, type FrameId } from '../lib/wishStyle';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, ensureVoter, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   DEFAULT_STAGE_SETTINGS,
   VALIDATION_LIMITS,
@@ -267,12 +267,31 @@ export async function submitGuestWish(input: {
   }
 }
 
-/** A viewer's ❤ for a wish (+1). Failures (e.g. rules not published yet) are ignored. */
-export async function addWishHeart(wishId: string): Promise<void> {
+/**
+ * A viewer's ❤ for a wish (+1). The vote is written as wishes/{id}/votes/{uid} in the same batch as the counter,
+ * and the rules only accept the +1 together with a new vote document, so one identity can vote once per wish.
+ * 'duplicate' = this identity already voted; 'failed' = nothing was saved (rules not published, Anonymous sign-in off, offline).
+ */
+export async function addWishHeart(wishId: string): Promise<'ok' | 'duplicate' | 'failed'> {
+  let uid = '';
   try {
-    await updateDoc(doc(db, 'wishes', wishId), { hearts: increment(1) });
+    uid = (await ensureVoter()).uid;
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'wishes', wishId, 'votes', uid), { createdAt: serverTimestamp() });
+    batch.update(doc(db, 'wishes', wishId), { hearts: increment(1) });
+    await batch.commit();
+    return 'ok';
   } catch (error) {
     console.warn('Could not save the heart', error);
+    if (uid) {
+      try {
+        const mine = await getDoc(doc(db, 'wishes', wishId, 'votes', uid));
+        if (mine.exists()) return 'duplicate';
+      } catch {
+        // can't tell: treat as a failure
+      }
+    }
+    return 'failed';
   }
 }
 

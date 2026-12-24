@@ -245,13 +245,29 @@ service cloud.firestore {
           'updatedAt'
         ]);
 
-      // A viewer's heart: only `hearts` changes, and only by +1.
-      allow update: if isValidId(wishId) &&
+      // A viewer's heart: only `hearts` changes, only by +1, and only together with this identity's
+      // first vote document for the wish (created in the same batch), so one uid votes once per wish.
+      allow update: if request.auth != null &&
+        isValidId(wishId) &&
+        !exists(/databases/$(database)/documents/wishes/$(wishId)/votes/$(request.auth.uid)) &&
+        existsAfter(/databases/$(database)/documents/wishes/$(wishId)/votes/$(request.auth.uid)) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['hearts']) &&
         incoming().hearts is int &&
         incoming().hearts == (('hearts' in existing()) ? existing().hearts : 0) + 1;
 
       allow delete: if isStaff() && isValidId(wishId);
+
+      // One document per voter (uid, anonymous or staff). Created once, never changed or removed.
+      match /votes/{voterId} {
+        allow get: if request.auth != null && request.auth.uid == voterId;
+        allow list, update, delete: if false;
+        allow create: if request.auth != null &&
+          request.auth.uid == voterId &&
+          isValidId(wishId) &&
+          incoming().keys().hasOnly(['createdAt']) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/wishes/$(wishId));
+      }
     }
 
     match /music/{trackId} {
