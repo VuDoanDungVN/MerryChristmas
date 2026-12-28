@@ -42,6 +42,7 @@ const SCALE_KEY = 'noel-sticker-scale-v3';
 const QR_SCALE_KEY = 'noel-qr-scale-v1';
 const MSG_FONT_KEY = 'noel-msg-font-v1';
 const MSG_BOX_KEY = 'noel-msg-box-v1';
+const CD_SIZE_KEY = 'noel-countdown-size-v1';
 const SCALE_DEFAULT = 0.8; // 80% on PC and phones
 const SCALE_DEFAULT_MOBILE = 0.8;
 const SCALE_MIN = 0.5;
@@ -72,7 +73,7 @@ const BURST_MS = 5000 + Math.round(GIFT_REVEAL_S * 1000);
 // Temporarily hidden (NOT removed): fireworks / snow shown with a new wish. Set to true to bring them back.
 const SHOW_BURST_FIREWORKS_SNOW = false;
 // Left-hand Top 10 ranking of the most-liked wishes. Set to false to hide it.
-const SHOW_RANKING = true;
+const SHOW_RANKING = false;
 // Company logo at the top centre of the main screen (public/stage/occ*.png). Set to false to hide it.
 const SHOW_LOGO = true;
 // The ranking drawer closes by itself: stays shut for 40 s, then opens for 20 s, and repeats.
@@ -317,7 +318,22 @@ export function PublicStage({
   };
   const [msgFontLocal, setMsgFontLocal] = useState<number | null>(() => readLocal(MSG_FONT_KEY));
   const [msgBoxLocal, setMsgBoxLocal] = useState<number | null>(() => readLocal(MSG_BOX_KEY));
-  const [msgHint, setMsgHint] = useState<'font' | 'width' | null>(null);
+  const [msgHint, setMsgHint] = useState<'font' | 'width' | 'count' | null>(null);
+  // Countdown text size (px) chosen on this device (null = default).
+  const [cdLocal, setCdLocal] = useState<number | null>(() => {
+    const v = Number(window.localStorage.getItem(CD_SIZE_KEY));
+    return v >= 12 && v <= 80 ? v : null;
+  });
+  const cdSize = cdLocal ?? (window.innerWidth < 520 ? 18 : 30);
+  const changeCd = (delta: number) => {
+    const next = Math.min(80, Math.max(12, cdSize + delta));
+    window.localStorage.setItem(CD_SIZE_KEY, String(next));
+    setCdLocal(next);
+    setSpeedHint(false);
+    setScaleHint(false);
+    setQrHint(false);
+    setMsgHint('count');
+  };
   const [iconSpeed, setIconSpeed] = useState<number>(() => {
     const saved = Number(window.localStorage.getItem(SPEED_KEY));
     return Number.isFinite(saved) && saved >= SPEED_MIN && saved <= SPEED_MAX ? saved : SPEED_DEFAULT;
@@ -656,7 +672,7 @@ export function PublicStage({
     if (!msgHint) return;
     const t = window.setTimeout(() => setMsgHint(null), 1500);
     return () => window.clearTimeout(t);
-  }, [msgHint, msgFontLocal, msgBoxLocal]);
+  }, [msgHint, msgFontLocal, msgBoxLocal, cdLocal]);
 
   const compact = width < 520;
 
@@ -1206,7 +1222,7 @@ export function PublicStage({
         style={{ animation: 'stage-twinkle 3.2s ease-in-out infinite' }}
       />
 
-      <ChristmasCountdown top={lightsH * 0.62} compact={compact} small={SHOW_LOGO} onChristmas={() => setXmas(true)} />
+      <ChristmasCountdown top={lightsH * 0.62} compact={compact} small={SHOW_LOGO} fontSize={cdSize} onChristmas={() => setXmas(true)} />
 
       {milestone && (
         <div key={milestone.key} className="absolute inset-0 z-[25] overflow-hidden pointer-events-none">
@@ -1470,7 +1486,9 @@ export function PublicStage({
       {(scaleHint || speedHint || qrHint || msgHint) && (
         <div className="absolute left-1/2 top-[14%] -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-black/55 text-white text-sm font-medium pointer-events-none" style={{ color: '#fff' }}>
           {msgHint
-            ? msgHint === 'font'
+            ? msgHint === 'count'
+              ? `カウントダウンの文字サイズ: ${cdSize}px`
+              : msgHint === 'font'
               ? `メッセージの文字サイズ: ${Math.round(msgScale * 100)}%`
               : `メッセージ枠の幅: ${Math.round(boxScale * 100)}%`
             : qrHint
@@ -1518,6 +1536,12 @@ export function PublicStage({
         </ControlButton>
         <ControlButton label="メッセージ枠を広く" onClick={() => changeMsg('width', 0.1)}>
           <span className="text-[11px] font-bold leading-none">↔+</span>
+        </ControlButton>
+        <ControlButton label="カウントダウンの文字を小さく" onClick={() => changeCd(-2)}>
+          <span className="text-[10px] font-bold leading-none">⏱-</span>
+        </ControlButton>
+        <ControlButton label="カウントダウンの文字を大きく" onClick={() => changeCd(2)}>
+          <span className="text-[10px] font-bold leading-none">⏱+</span>
         </ControlButton>
         <ControlButton label={musicPlaying ? '音楽オフ' : '音楽オン'} onClick={toggleMusic}>
           {musicPlaying ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}

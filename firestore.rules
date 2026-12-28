@@ -270,6 +270,17 @@ service cloud.firestore {
       }
     }
 
+    // Which event (christmas / newyear) every screen shows. Anyone may read it; only an admin switches it.
+    match /meta/{docId} {
+      allow get: if docId == 'event';
+      allow list, delete: if false;
+      allow create, update: if isAdmin() &&
+        docId == 'event' &&
+        incoming().keys().hasOnly(['active', 'updatedAt']) &&
+        incoming().active in ['christmas', 'newyear'] &&
+        incoming().updatedAt == request.time;
+    }
+
     match /music/{trackId} {
       allow get, list: if true;
       allow create, update: if isAdmin() && isValidId(trackId) && isValidTrack(incoming());

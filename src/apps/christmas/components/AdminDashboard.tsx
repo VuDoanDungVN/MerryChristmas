@@ -491,6 +491,12 @@ export function AdminDashboard({
               <span>ログアウト</span>
             </button>
           </div>
+          <a
+            href="/?mode=event"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-amber-200/40 text-xs font-semibold text-amber-100 hover:bg-slate-800 cursor-pointer"
+          >
+            🎄🎍 イベント切替 (Christmas / New Year)
+          </a>
         </div>
       </aside>
 

@@ -238,3 +238,19 @@ firestore.rules    Firestore セキュリティルール
 <sub>みなさまにとって、素敵な聖夜と、すばらしい新年になりますように。</sub>
 
 </div>
+
+## Merry Christmas / Happy New Year (one app, two Firebase projects)
+
+The app contains both events. Which one every screen shows is chosen by an admin at **`/?mode=event`**
+(also linked from both admin dashboards).
+
+- Code: `src/apps/christmas` and `src/apps/newyear`; `src/shell` reads the choice and loads the right one.
+- The choice is stored in the **Christmas** Firebase project: `meta/event` = `{ active: 'christmas' | 'newyear' }`
+  (public read, admin-only write — see `firestore.rules`). Every open screen watches it, fades out and reloads
+  into the other event within a few seconds.
+- Each event keeps its own Firebase project, data, admin accounts and rules:
+  - Christmas: `firebase-applet-config.json`, `firestore.rules`
+  - Happy New Year: `firebase-applet-config.newyear.json`, `firestore.newyear.rules`
+- Music (Cloudflare R2): Christmas at `/api/music/:id`, New Year at `/api/ny-music/:id` (same bucket, prefix `music-ny/`).
+  `wrangler.jsonc` vars `FIREBASE_PROJECT_ID_NY` / `FIRESTORE_DATABASE_ID_NY` tell the Worker whose admins may upload.
+- Preview or set up the other event without changing the live one: add `?event=newyear` (or `christmas`) to the URL.

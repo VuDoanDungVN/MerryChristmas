@@ -1,0 +1,344 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connectivity check endpoint
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidHexColor(color) {
+      return color is string && color.size() == 7 && color.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    // --- Roles (users/{uid}.role is set by hand in the Firebase Console) ---
+    // admin   = highest: settings, icons, messages
+    // manager = below admin: moderate messages only
+    function hasRole(roles) {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in roles;
+    }
+
+    function isAdmin() {
+      return hasRole(['admin']);
+    }
+
+    function isStaff() {
+      return hasRole(['admin', 'manager']);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidWish(data) {
+      return data.keys().hasAll([
+        'authorName',
+        'message',
+        'shapeId',
+        'shapeLabel',
+        'accentColor',
+        'status',
+        'pinned',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'authorName',
+        'message',
+        'shapeId',
+        'shapeLabel',
+        'accentColor',
+        'imageData',
+        'entrance',
+        'frame',
+        'kind',
+        'toName',
+        'kanji',
+        'fortune',
+        'hearts',
+        'status',
+        'pinned',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      (!('entrance' in data) || data.entrance in ['zoom', 'drop', 'fireworks']) &&
+      (!('frame' in data) || data.frame in ['none', 'ema', 'mizuhiki', 'kikko', 'asanoha', 'sakura', 'gold', 'shimenawa', 'seigaiha', 'sunrise', 'ume']) &&
+      (!('kind' in data) || data.kind in ['wish', 'thanks', 'otoshidama']) &&
+      (!('toName' in data) || (data.toName is string && data.toName.size() >= 1 && data.toName.size() <= 40)) &&
+      (!('kanji' in data) || (data.kanji is string && data.kanji.size() >= 1 && data.kanji.size() <= 2)) &&
+      (!('fortune' in data) || data.fortune in ['daikichi', 'chukichi', 'kichi', 'shokichi']) &&
+      (!('hearts' in data) || (data.hearts is int && data.hearts >= 0 && data.hearts <= 100000)) &&
+      (!('imageData' in data) ||
+        (data.imageData is string &&
+          data.imageData.size() <= 300000 &&
+          data.imageData.matches('^data:image/(png|webp);base64,.*'))) &&
+      data.authorName is string &&
+      data.authorName.size() >= 1 &&
+      data.authorName.size() <= 40 &&
+      data.message is string &&
+      data.message.size() >= 2 &&
+      data.message.size() <= 180 &&
+      data.shapeId is string &&
+      data.shapeId.size() >= 1 &&
+      data.shapeId.size() <= 64 &&
+      data.shapeId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      data.shapeLabel is string &&
+      data.shapeLabel.size() >= 1 &&
+      data.shapeLabel.size() <= 48 &&
+      isValidHexColor(data.accentColor) &&
+      data.status in ['pending', 'approved', 'rejected'] &&
+      data.pinned is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidIcon(data) {
+      return data.keys().hasAll([
+        'label',
+        'kind',
+        'svgMarkup',
+        'imageUrl',
+        'accentColor',
+        'active',
+        'createdBy',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'label',
+        'kind',
+        'svgMarkup',
+        'imageUrl',
+        'accentColor',
+        'active',
+        'createdBy',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.label is string &&
+      data.label.size() >= 1 &&
+      data.label.size() <= 32 &&
+      data.kind in ['svg', 'image'] &&
+      data.svgMarkup is string &&
+      data.svgMarkup.size() <= 16000 &&
+      data.imageUrl is string &&
+      data.imageUrl.size() <= 40000 &&
+      ((data.kind == 'svg' && data.svgMarkup.size() >= 10) ||
+       (data.kind == 'image' && data.imageUrl.size() >= 8 &&
+        (data.imageUrl.matches('^https://.*') || data.imageUrl.matches('^data:image/(png|jpeg|webp|svg\\+xml);base64,.*')))) &&
+      isValidHexColor(data.accentColor) &&
+      data.active is bool &&
+      data.createdBy is string &&
+      data.createdBy.size() >= 1 &&
+      data.createdBy.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidDisabledBuiltInIds(listVal) {
+      return listVal is list &&
+        listVal.size() <= 80 &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 64));
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+        'eventTitle',
+        'eventSubtitle',
+        'theme',
+        'orbitSpeed',
+        'snowIntensity',
+        'cardStyle',
+        'musicEnabled',
+        'musicTrack',
+        'autoApprove',
+        'showQrCode',
+        'disabledBuiltInIds',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'eventTitle',
+        'eventSubtitle',
+        'theme',
+        'orbitSpeed',
+        'snowIntensity',
+        'cardStyle',
+        'musicEnabled',
+        'musicTrack',
+        'autoApprove',
+        'showQrCode',
+        'allowPhotoUpload',
+        'qrScale',
+        'messageFontScale',
+        'messageLines',
+        'messageBoxScale',
+        'newYearAt',
+        'stickerBounce',
+        'themeAuto',
+        'lanternScale',
+        'lanternSpeed',
+        'disabledBuiltInIds',
+        'updatedAt'
+      ]) &&
+      data.eventTitle is string &&
+      data.eventTitle.size() >= 1 &&
+      data.eventTitle.size() <= 80 &&
+      data.eventSubtitle is string &&
+      data.eventSubtitle.size() <= 140 &&
+      data.theme in ['hatsuhinode', 'shu-gold', 'sakura-haru', 'shiro-ume'] &&
+      data.orbitSpeed in ['slow', 'gentle', 'paused'] &&
+      data.snowIntensity in ['off', 'gentle', 'festive', 'blizzard'] &&
+      data.cardStyle in ['editorial', 'glass', 'ornament'] &&
+      data.musicEnabled is bool &&
+      data.musicTrack in ['sakura', 'haru-no-umi', 'oshogatsu', 'asahi'] &&
+      data.autoApprove is bool &&
+      data.showQrCode is bool &&
+      (!('allowPhotoUpload' in data) || data.allowPhotoUpload is bool) &&
+      (!('qrScale' in data) || (data.qrScale is number && data.qrScale >= 0.5 && data.qrScale <= 2.5)) &&
+      (!('messageFontScale' in data) || (data.messageFontScale is number && data.messageFontScale >= 0.5 && data.messageFontScale <= 2)) &&
+      (!('messageLines' in data) || (data.messageLines is int && data.messageLines >= 1 && data.messageLines <= 5)) &&
+      (!('messageBoxScale' in data) || (data.messageBoxScale is number && data.messageBoxScale >= 0.5 && data.messageBoxScale <= 2)) &&
+      (!('stickerBounce' in data) || (data.stickerBounce is number && data.stickerBounce >= 0.5 && data.stickerBounce <= 1.5)) &&
+      (!('themeAuto' in data) || data.themeAuto is bool) &&
+      (!('lanternScale' in data) || (data.lanternScale is number && data.lanternScale >= 0.5 && data.lanternScale <= 2)) &&
+      (!('lanternSpeed' in data) || (data.lanternSpeed is number && data.lanternSpeed >= 0 && data.lanternSpeed <= 3)) &&
+      (!('newYearAt' in data) || (data.newYearAt is string && data.newYearAt.size() <= 40)) &&
+      isValidDisabledBuiltInIds(data.disabledBuiltInIds) &&
+      data.updatedAt is timestamp;
+    }
+
+    // Shared BGM list (the audio itself is in Cloudflare R2), edited by an admin only.
+    function isValidTrack(data) {
+      return data.keys().hasAll(['name', 'order', 'size', 'type', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'order', 'size', 'type', 'createdAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.order is int && data.order >= 0 && data.order <= 100000 &&
+        data.size is int && data.size > 0 && data.size <= 62914560 &&
+        data.type is string && data.type.size() <= 64 && data.type.matches('^audio/.*') &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules (no login: access is open, validated by shape) ---
+    match /wishes/{wishId} {
+      allow get, list: if true;
+
+      allow create: if isValidId(wishId) &&
+        isValidWish(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().pinned == false &&
+        incoming().status == 'approved';
+
+      // Moderation (edit / pin / hide): signed-in admin or manager only.
+      allow update: if isStaff() &&
+        isValidId(wishId) &&
+        isValidWish(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'pinned',
+          'message',
+          'authorName',
+          'shapeId',
+          'shapeLabel',
+          'accentColor',
+          'updatedAt'
+        ]);
+
+      // A viewer's heart: only `hearts` changes, only by +1, and only together with this identity's
+      // first vote document for the wish (created in the same batch), so one uid votes once per wish.
+      allow update: if request.auth != null &&
+        isValidId(wishId) &&
+        !exists(/databases/$(database)/documents/wishes/$(wishId)/votes/$(request.auth.uid)) &&
+        existsAfter(/databases/$(database)/documents/wishes/$(wishId)/votes/$(request.auth.uid)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['hearts']) &&
+        incoming().hearts is int &&
+        incoming().hearts == (('hearts' in existing()) ? existing().hearts : 0) + 1;
+
+      allow delete: if isStaff() && isValidId(wishId);
+
+      // One document per voter (uid, anonymous or staff). Created once, never changed or removed.
+      match /votes/{voterId} {
+        allow get: if request.auth != null && request.auth.uid == voterId;
+        allow list, update, delete: if false;
+        allow create: if request.auth != null &&
+          request.auth.uid == voterId &&
+          isValidId(wishId) &&
+          incoming().keys().hasOnly(['createdAt']) &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/wishes/$(wishId));
+      }
+    }
+
+    match /music/{trackId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(trackId) && isValidTrack(incoming());
+      allow delete: if isAdmin() && isValidId(trackId);
+    }
+
+    match /icons/{iconId} {
+      allow get, list: if true;
+
+      // Custom icons: admin only.
+      allow create: if isAdmin() &&
+        isValidId(iconId) &&
+        isValidIcon(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(iconId) &&
+        isValidIcon(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'label',
+          'kind',
+          'svgMarkup',
+          'imageUrl',
+          'accentColor',
+          'active',
+          'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(iconId);
+    }
+
+    // Each signed-in user may read only their own role document; nobody can write it from the app
+    // (accounts and roles are managed in the Firebase Console).
+    match /users/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if settingId == 'main';
+      allow list: if false;
+      // Event settings: admin only.
+      allow create, update: if isAdmin() &&
+        settingId == 'main' &&
+        isValidSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}
