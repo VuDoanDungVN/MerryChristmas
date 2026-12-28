@@ -66,8 +66,10 @@ class PlaylistPlayer {
   }
 
   async reload() {
+    const fresh = await listTracks();
+    // Read the current song only after the fetch: the player may have moved to the next one meanwhile.
     const currentId = this.tracks[this.index]?.id;
-    this.tracks = await listTracks();
+    this.tracks = fresh;
     this.loaded = true;
     if (this.tracks.length === 0) {
       this.audio?.pause();

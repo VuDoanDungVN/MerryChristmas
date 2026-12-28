@@ -529,6 +529,7 @@ export function PublicStage({
     };
     const attempt = async () => {
       if (cancelled || userStoppedRef.current || !playlist.hasTracks() || playlist.isPlaying()) return;
+      festiveAudio.stop(); // never layer the built-in tune over the imported songs
       if (await playlist.start()) {
         if (!cancelled) setMusicPlaying(true);
         disarm();
@@ -707,6 +708,7 @@ export function PublicStage({
     } else {
       userStoppedRef.current = false;
       if (playlist.hasTracks()) {
+        festiveAudio.stop();
         void playlist.start().then((ok) => setMusicPlaying(ok));
       } else {
         festiveAudio.start(settings.musicTrack);
