@@ -14,7 +14,7 @@ import { MirrorStrip, rng, Snowflakes } from './StageBackdrop';
 import { ChristmasCountdown } from './StageFestive';
 import { chime, jingle, ting } from '../lib/sfx';
 import { FramedCard } from './FramedCard';
-import { useTopWishes } from '../hooks/useEventData';
+import { saveStageSettings, useTopWishes } from '../hooks/useEventData';
 import { ChristmasShapeGraphic, CHRISTMAS_STICKERS } from '../lib/christmasIcons';
 import { getSubmitUrl, getVoteUrl } from '../lib/submitUrl';
 import { MESSAGE_WHITESPACE } from '../lib/wishStyle';
@@ -24,6 +24,8 @@ interface PublicStageProps {
   settings: StageSettings;
   wishes: Wish[];
   wishesLoading: boolean;
+  /** Icons switched off in the admin page, and their wishes, are not shown. */
+  isIconHidden: (shapeId: string) => boolean;
   customIcons: CustomIcon[];
   /** Signed in with a role (admin / manager): only then is the settings button shown. */
   canManage?: boolean;
@@ -38,17 +40,10 @@ interface PublicStageProps {
 // Random wishes: each one is shown for 5s, then the screen waits 10s before the next one.
 const FEATURE_MS = 5000;
 const IDLE_MS = 10000;
-const SCALE_KEY = 'noel-sticker-scale-v3';
-const QR_SCALE_KEY = 'noel-qr-scale-v1';
-const MSG_FONT_KEY = 'noel-msg-font-v1';
-const MSG_BOX_KEY = 'noel-msg-box-v1';
-const CD_SIZE_KEY = 'noel-countdown-size-v1';
 const SCALE_DEFAULT = 0.8; // 80% on PC and phones
-const SCALE_DEFAULT_MOBILE = 0.8;
 const SCALE_MIN = 0.5;
 const SCALE_MAX = 2;
 const SCALE_STEP = 0.1;
-const SPEED_KEY = 'noel-sticker-speed-v2';
 const SPEED_DEFAULT = 0.2;
 const SPEED_MIN = 0.2;
 const SPEED_MAX = 4;
@@ -57,7 +52,6 @@ const MILESTONES = [10, 25, 50, 100, 150, 200, 300, 400, 500];
 // No cap on wishes. The newest LIVE_WISHES are bouncing stickers (a screen can animate a few hundred DOM elements);
 // older ones are painted on one canvas behind them (CrowdLayer). The more wishes, the smaller the stickers get.
 const LIVE_WISHES = 600;
-const DECOR_COUNT = CHRISTMAS_STICKERS.length;
 // Placeholder stickers leave one by one, in this fixed (pre-shuffled) order, as real wishes arrive.
 const DECOR_ORDER: string[] = (() => {
   const rand = rng(20261225);
@@ -262,8 +256,9 @@ export function FitMessage({
 
 export function PublicStage({
   settings,
-  wishes,
+  wishes: allWishes,
   wishesLoading,
+  isIconHidden,
   customIcons,
   canManage = false,
   showLogin = false,
@@ -285,7 +280,14 @@ export function PublicStage({
     if (!account) setAccountOpen(false);
   }, [account]);
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const topList = useTopWishes(true); // ranking: most-liked wishes of all time, not just the ones on screen
+  const likedList = useTopWishes(true); // ranking: most-liked wishes of all time, not just the ones on screen
+  const wishes = useMemo(() => allWishes.filter((w) => !isIconHidden(w.shapeId)), [allWishes, isIconHidden]);
+  const topList = useMemo(
+    () => (wishesLoading ? [] : likedList.filter((w) => !isIconHidden(w.shapeId))),
+    [likedList, isIconHidden, wishesLoading],
+  );
+  const decorOrder = useMemo(() => DECOR_ORDER.filter((id) => !isIconHidden(id)), [isIconHidden]);
+  const decorCount = decorOrder.length;
   const [size, setSize] = useState({ width: 1280, height: 720 });
   const [featured, setFeatured] = useState<Featured | null>(null);
   const [tick, setTick] = useState(0);
@@ -296,49 +298,69 @@ export function PublicStage({
   const [xmas, setXmas] = useState(false);
   const prevCountRef = useRef<number | null>(null);
   const [landedIds, setLandedIds] = useState<Set<string>>(new Set());
-  const [iconScale, setIconScale] = useState<number>(() => {
-    const saved = Number(window.localStorage.getItem(SCALE_KEY));
-    return Number.isFinite(saved) && saved >= SCALE_MIN && saved <= SCALE_MAX
-      ? saved
-      : window.innerWidth < 520
-        ? SCALE_DEFAULT_MOBILE
-        : SCALE_DEFAULT;
-  });
   const [scaleHint, setScaleHint] = useState(false);
-  // QR zoom chosen on this device (null = follow the admin's setting).
-  const [qrLocal, setQrLocal] = useState<number | null>(() => {
-    const v = Number(window.localStorage.getItem(QR_SCALE_KEY));
-    return v >= 0.5 && v <= 2.5 ? v : null;
-  });
   const [qrHint, setQrHint] = useState(false);
-  // Wish text size / card width chosen on this device (null = follow the admin's setting).
-  const readLocal = (key: string) => {
-    const v = Number(window.localStorage.getItem(key));
-    return v >= 0.5 && v <= 2 ? v : null;
-  };
-  const [msgFontLocal, setMsgFontLocal] = useState<number | null>(() => readLocal(MSG_FONT_KEY));
-  const [msgBoxLocal, setMsgBoxLocal] = useState<number | null>(() => readLocal(MSG_BOX_KEY));
   const [msgHint, setMsgHint] = useState<'font' | 'width' | 'count' | null>(null);
-  // Countdown text size (px) chosen on this device (null = default).
-  const [cdLocal, setCdLocal] = useState<number | null>(() => {
-    const v = Number(window.localStorage.getItem(CD_SIZE_KEY));
-    return v >= 12 && v <= 80 ? v : null;
-  });
-  const cdSize = cdLocal ?? (window.innerWidth < 520 ? 18 : 30);
+  const [speedHint, setSpeedHint] = useState(false);
+  // The on-screen size / speed / music buttons are admin controls: they write to the shared settings
+  // (Firestore), so every screen of this event follows. Other screens only show the result.
+  type Knobs = Partial<Pick<StageSettings, 'iconScale' | 'iconSpeed' | 'qrScale' | 'messageFontScale' | 'messageBoxScale' | 'countdownSize' | 'musicOff'>>;
+  const isAdmin = account?.role === 'admin';
+  const [knobDraft, setKnobDraft] = useState<Knobs>({});
+  const knobDraftRef = useRef<Knobs>({});
+  const knobTimer = useRef(0);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const setKnobs = (patch: Knobs) => {
+    knobDraftRef.current = { ...knobDraftRef.current, ...patch };
+    setKnobDraft(knobDraftRef.current);
+    window.clearTimeout(knobTimer.current);
+    knobTimer.current = window.setTimeout(async () => {
+      const sent = knobDraftRef.current;
+      try {
+        const { updatedAt: _u, ...rest } = settingsRef.current;
+        await saveStageSettings({ ...rest, ...sent });
+      } catch (err) {
+        console.error('Could not save the screen setting', err);
+      } finally {
+        // Once saved, the live settings carry the value; until then the draft keeps the screen responsive.
+        if (knobDraftRef.current === sent) {
+          knobDraftRef.current = {};
+          setKnobDraft({});
+        }
+      }
+    }, 450);
+  };
+  const iconScale = knobDraft.iconScale ?? settings.iconScale ?? SCALE_DEFAULT;
+  const iconSpeed = knobDraft.iconSpeed ?? settings.iconSpeed ?? SPEED_DEFAULT;
+  const qrLocal = knobDraft.qrScale ?? null;
+  const msgFontLocal = knobDraft.messageFontScale ?? null;
+  const msgBoxLocal = knobDraft.messageBoxScale ?? null;
+  const cdRaw = knobDraft.countdownSize ?? settings.countdownSize ?? 30;
+  const cdSize = window.innerWidth < 520 ? Math.min(cdRaw, 18) : cdRaw;
+  const musicOff = knobDraft.musicOff ?? Boolean(settings.musicOff);
+  // Latest values for handlers that outlive a render (keyboard shortcuts).
+  const live = useRef({ isAdmin, iconScale, iconSpeed, cdRaw, qr: 1, font: 1, box: 1, setKnobs });
+  live.current = {
+    isAdmin, iconScale, iconSpeed, cdRaw,
+    qr: knobDraft.qrScale ?? settings.qrScale ?? 1,
+    font: knobDraft.messageFontScale ?? settings.messageFontScale ?? 1,
+    box: knobDraft.messageBoxScale ?? settings.messageBoxScale ?? 1,
+    setKnobs,
+  };
+  const musicOffRef = useRef(musicOff);
+  musicOffRef.current = musicOff;
+  const attemptMusicRef = useRef<() => Promise<void>>(async () => undefined);
   const changeCd = (delta: number) => {
-    const next = Math.min(80, Math.max(12, cdSize + delta));
-    window.localStorage.setItem(CD_SIZE_KEY, String(next));
-    setCdLocal(next);
+    const l = live.current;
+    if (!l.isAdmin) return;
+    l.setKnobs({ countdownSize: Math.min(80, Math.max(12, l.cdRaw + delta)) });
     setSpeedHint(false);
     setScaleHint(false);
     setQrHint(false);
     setMsgHint('count');
   };
-  const [iconSpeed, setIconSpeed] = useState<number>(() => {
-    const saved = Number(window.localStorage.getItem(SPEED_KEY));
-    return Number.isFinite(saved) && saved >= SPEED_MIN && saved <= SPEED_MAX ? saved : SPEED_DEFAULT;
-  });
-  const [speedHint, setSpeedHint] = useState(false);
+
 
   const queueRef = useRef<Wish[]>([]);
   const seenRef = useRef<Set<string>>(new Set());
@@ -437,7 +459,7 @@ export function PublicStage({
       offs.splice(0).forEach((off) => off());
     };
     const attempt = async () => {
-      if (cancelled || userStoppedRef.current || !playlist.hasTracks() || playlist.isPlaying()) return;
+      if (cancelled || musicOffRef.current || userStoppedRef.current || !playlist.hasTracks() || playlist.isPlaying()) return;
       festiveAudio.stop(); // never layer the built-in tune over the imported songs
       if (await playlist.start()) {
         if (!cancelled) setMusicPlaying(true);
@@ -455,6 +477,7 @@ export function PublicStage({
         offs.push(() => window.removeEventListener(ev, onGesture));
       }
     };
+    attemptMusicRef.current = attempt;
     void playlist.reload().then(attempt);
     let hadTracks = false;
     const unsub = playlist.subscribe(() => {
@@ -482,12 +505,17 @@ export function PublicStage({
     if (wishesLoading) return;
     if (!initRef.current) {
       initRef.current = true;
-      wishes.forEach((w) => seenRef.current.add(w.id));
+      allWishes.forEach((w) => seenRef.current.add(w.id));
       landedRef.current = wishes.length;
       setLanded(wishes.length);
-      setDecorBase(Math.min(DECOR_COUNT, wishes.length));
+      setDecorBase(Math.min(decorCount, wishes.length));
       return;
     }
+    allWishes.forEach((w) => {
+      if (isIconHidden(w.shapeId)) seenRef.current.add(w.id);
+    });
+    queueRef.current = queueRef.current.filter((w) => !isIconHidden(w.shapeId));
+    if (featuredRef.current && isIconHidden(featuredRef.current.wish.shapeId)) setFeatured(null);
     const fresh = wishes.filter((w) => !seenRef.current.has(w.id) && w.createdAt);
     fresh.forEach((w) => {
       seenRef.current.add(w.id);
@@ -499,14 +527,14 @@ export function PublicStage({
       if (!present.has(id)) pendingRef.current.delete(id);
     });
     const settled = Math.max(0, wishes.length - pendingRef.current.size);
-    if (settled < landedRef.current) {
+    if (settled !== landedRef.current) {
       landedRef.current = settled;
       setLanded(settled);
-      setDecorBase(Math.min(DECOR_COUNT, settled));
+      setDecorBase(Math.min(decorCount, settled));
     }
     if (fresh.length === 0) return;
     // The scene is rebuilt for the new sticker; placeholders already replaced stay gone.
-    setDecorBase(Math.min(DECOR_COUNT, landedRef.current));
+    setDecorBase(Math.min(decorCount, landedRef.current));
     queueRef.current.push(...fresh.reverse());
     // A new wish takes over the centre immediately, unless another new wish is still on screen.
     const current = featuredRef.current;
@@ -515,7 +543,7 @@ export function PublicStage({
       if (next) show(next, true);
     }
     setTick((t) => t + 1);
-  }, [wishes, wishesLoading]);
+  }, [wishes, allWishes, isIconHidden, wishesLoading]);
 
   // Milestones: a firework show when the wish count crosses 10, 25, 50, 100...
   useEffect(() => {
@@ -566,21 +594,17 @@ export function PublicStage({
   }, [featured, tick]);
 
   const changeScale = (delta: number) => {
-    setIconScale((prev) => {
-      const next = Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, prev + delta)) * 10) / 10;
-      window.localStorage.setItem(SCALE_KEY, String(next));
-      return next;
-    });
+    const l = live.current;
+    if (!l.isAdmin) return;
+    l.setKnobs({ iconScale: Math.round(Math.min(SCALE_MAX, Math.max(SCALE_MIN, l.iconScale + delta)) * 10) / 10 });
     setSpeedHint(false);
     setScaleHint(true);
   };
 
   const changeSpeed = (delta: number) => {
-    setIconSpeed((prev) => {
-      const next = Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, prev + delta)) * 10) / 10;
-      window.localStorage.setItem(SPEED_KEY, String(next));
-      return next;
-    });
+    const l = live.current;
+    if (!l.isAdmin) return;
+    l.setKnobs({ iconSpeed: Math.round(Math.min(SPEED_MAX, Math.max(SPEED_MIN, l.iconSpeed + delta)) * 10) / 10 });
     setScaleHint(false);
     setSpeedHint(true);
   };
@@ -608,7 +632,25 @@ export function PublicStage({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Follow the shared pause switch (set by the admin's music button) on every screen.
+  const prevMusicOff = useRef(musicOff);
+  useEffect(() => {
+    if (prevMusicOff.current === musicOff) return;
+    prevMusicOff.current = musicOff;
+    if (musicOff) {
+      playlist.stop();
+      festiveAudio.stop();
+      setMusicPlaying(false);
+    } else {
+      userStoppedRef.current = false;
+      void attemptMusicRef.current();
+    }
+  }, [musicOff]);
+
   const toggleMusic = () => {
+    // The admin's button pauses / resumes the music on every screen; the others cannot override a pause.
+    if (isAdmin) setKnobs({ musicOff: musicPlaying });
+    else if (musicOff && !musicPlaying) return;
     if (musicPlaying) {
       userStoppedRef.current = true;
       festiveAudio.stop();
@@ -641,11 +683,9 @@ export function PublicStage({
   const lightsH = Math.round(Math.min(150, Math.max(64, height * 0.1)));
   const treesH = Math.round(Math.min(420, Math.max(120, height * 0.3)));
   const changeQr = (delta: number) => {
-    setQrLocal((prev) => {
-      const next = Math.round(Math.min(2.5, Math.max(0.5, (prev ?? settings.qrScale ?? 1) + delta)) * 20) / 20;
-      window.localStorage.setItem(QR_SCALE_KEY, String(next));
-      return next;
-    });
+    const l = live.current;
+    if (!l.isAdmin) return;
+    l.setKnobs({ qrScale: Math.round(Math.min(2.5, Math.max(0.5, l.qr + delta)) * 20) / 20 });
     setSpeedHint(false);
     setScaleHint(false);
     setQrHint(true);
@@ -657,14 +697,11 @@ export function PublicStage({
   }, [qrHint, qrLocal]);
 
   const changeMsg = (kind: 'font' | 'width', delta: number) => {
-    const set = kind === 'font' ? setMsgFontLocal : setMsgBoxLocal;
-    const key = kind === 'font' ? MSG_FONT_KEY : MSG_BOX_KEY;
-    const base = kind === 'font' ? settings.messageFontScale : settings.messageBoxScale;
-    set((prev) => {
-      const next = Math.round(Math.min(2, Math.max(0.5, (prev ?? base ?? 1) + delta)) * 20) / 20;
-      window.localStorage.setItem(key, String(next));
-      return next;
-    });
+    const l = live.current;
+    if (!l.isAdmin) return;
+    const base = kind === 'font' ? l.font : l.box;
+    const next = Math.round(Math.min(2, Math.max(0.5, base + delta)) * 20) / 20;
+    l.setKnobs(kind === 'font' ? { messageFontScale: next } : { messageBoxScale: next });
     setSpeedHint(false);
     setScaleHint(false);
     setQrHint(false);
@@ -674,7 +711,7 @@ export function PublicStage({
     if (!msgHint) return;
     const t = window.setTimeout(() => setMsgHint(null), 1500);
     return () => window.clearTimeout(t);
-  }, [msgHint, msgFontLocal, msgBoxLocal, cdLocal]);
+  }, [msgHint, msgFontLocal, msgBoxLocal, cdSize]);
 
   const compact = width < 520;
 
@@ -701,12 +738,12 @@ export function PublicStage({
     [sortedWishes],
   );
   const drifters = useMemo(() => {
-    const decor = DECOR_ORDER.slice(decorBase).map((id) => makeDrifter(`decor-${id}`, id, null));
+    const decor = decorOrder.slice(decorBase).map((id) => makeDrifter(`decor-${id}`, id, null));
     const wishList = sortedWishes
       .slice(-LIVE_WISHES)
       .map((w) => makeDrifter(`wish-${w.id}`, w.shapeId, w));
     return [...decor, ...wishList];
-  }, [sortedWishes, decorBase]);
+  }, [sortedWishes, decorBase, decorOrder]);
 
   // Sticker size: the more stickers, the smaller, and never so big that the discs jam the screen.
   const stickerSize = Math.min(
@@ -719,7 +756,7 @@ export function PublicStage({
 
   // Placeholders that a landed real wish has replaced fade out and leave the physics.
   hiddenRef.current = new Set(
-    DECOR_ORDER.slice(decorBase, Math.min(DECOR_COUNT, landed)).map((id) => `decor-${id}`),
+    decorOrder.slice(decorBase, Math.min(decorCount, landed)).map((id) => `decor-${id}`),
   );
 
   // The physics only cares about which stickers exist, not about their wish text / image, so a
@@ -1505,6 +1542,8 @@ export function PublicStage({
       <div
         className={`absolute z-40 flex items-center gap-1.5 opacity-30 hover:opacity-100 focus-within:opacity-100 transition-opacity ${compact ? 'right-2 bottom-2 flex-col' : 'right-3 top-3'}`}
       >
+        {isAdmin && (
+          <>
         <ControlButton label="ゆっくり (キー [)" onClick={() => changeSpeed(-SPEED_STEP)}>
           <Turtle className="w-4 h-4" />
         </ControlButton>
@@ -1545,6 +1584,8 @@ export function PublicStage({
         <ControlButton label="カウントダウンの文字を大きく" onClick={() => changeCd(2)}>
           <span className="text-[10px] font-bold leading-none">⏱+</span>
         </ControlButton>
+          </>
+        )}
         <ControlButton label={musicPlaying ? '音楽オフ' : '音楽オン'} onClick={toggleMusic}>
           {musicPlaying ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
         </ControlButton>

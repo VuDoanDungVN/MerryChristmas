@@ -3,6 +3,7 @@ import { StageThemeProvider } from './lib/stageTheme';
 import { AdminDashboard } from './components/AdminDashboard';
 import { LoginView } from './components/LoginView';
 import { useAuth } from './lib/auth';
+import { useIsIconHidden } from './lib/iconVisibility';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MobileSubmitView } from './components/MobileSubmitView';
 import { PublicStage } from './components/PublicStage';
@@ -28,9 +29,12 @@ function readModeFromUrl(): AppMode {
 function EventWorkspace() {
   const [mode, setMode] = useState<AppMode>(readModeFromUrl);
 
-  const { settings } = useStageSettings();
+  const { settings, loading: settingsLoading } = useStageSettings();
   const auth = useAuth();
-  const { icons: customIcons } = useCustomIcons(mode === 'admin');
+  const { icons: customIcons, loading: iconsLoading } = useCustomIcons(mode === 'admin');
+  const isIconHidden = useIsIconHidden(settings.disabledBuiltInIds, customIcons);
+  // Until both are known we cannot tell which icons are switched off, so no wish is shown yet.
+  const iconRulesLoading = settingsLoading || iconsLoading;
   // Guests who scanned a QR code only get the submit / vote page: they never load the wall (no realtime listener).
   const { wishes: approvedWishes, loading: approvedLoading } = useApprovedWishes(mode !== 'submit' && mode !== 'vote');
 
@@ -62,7 +66,12 @@ function EventWorkspace() {
 
     if (mode === 'vote') {
       return (
-        <VoteView settings={settings} customIcons={customIcons} />
+        <VoteView
+          settings={settings}
+          customIcons={customIcons}
+          isIconHidden={isIconHidden}
+          iconRulesLoading={iconRulesLoading}
+        />
       );
     }
 
@@ -100,7 +109,8 @@ function EventWorkspace() {
       <PublicStage
         settings={settings}
         wishes={approvedWishes}
-        wishesLoading={approvedLoading}
+        wishesLoading={approvedLoading || iconRulesLoading}
+        isIconHidden={isIconHidden}
         customIcons={customIcons}
         canManage={auth.role !== null}
         showLogin={auth.ready && auth.role === null}

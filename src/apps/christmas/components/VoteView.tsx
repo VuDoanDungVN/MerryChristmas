@@ -14,10 +14,22 @@ const SEARCH_DEBOUNCE_MS = 600;
  * Page opened from the ranking QR code / after sending a wish: every wish that was sent (20 per page,
  * searchable by sender name), with a ❤ vote button (one vote per wish per device, no limit on how many wishes).
  */
-export function VoteView({ settings, customIcons }: { settings: StageSettings; customIcons: CustomIcon[] }) {
+export function VoteView({
+  settings,
+  customIcons,
+  isIconHidden,
+  iconRulesLoading,
+}: {
+  settings: StageSettings;
+  customIcons: CustomIcon[];
+  isIconHidden: (shapeId: string) => boolean;
+  iconRulesLoading: boolean;
+}) {
   const { palette } = useStageTheme();
   const { votedIds, count } = useVotes();
-  const { wishes, loading, error, page, term, hasPrev, hasNext, next, prev, search, refresh, bumpHeart } = useWishPages();
+  const { wishes: pageWishes, loading: pageLoading, error, page, term, hasPrev, hasNext, next, prev, search, refresh, bumpHeart } = useWishPages();
+  const loading = pageLoading || iconRulesLoading;
+  const wishes = iconRulesLoading ? [] : pageWishes.filter((w) => !isIconHidden(w.shapeId));
   const [text, setText] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   // A wish is opened (its full text shown) before it can be voted for; the list itself has no vote button.

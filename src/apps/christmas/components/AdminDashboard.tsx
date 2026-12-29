@@ -176,6 +176,10 @@ export function AdminDashboard({
     messageFontScale: settings.messageFontScale,
     messageLines: settings.messageLines,
     messageBoxScale: settings.messageBoxScale,
+    iconScale: settings.iconScale,
+    iconSpeed: settings.iconSpeed,
+    countdownSize: settings.countdownSize,
+    musicOff: settings.musicOff,
     disabledBuiltInIds: settings.disabledBuiltInIds,
   });
   const [savingSettings, setSavingSettings] = useState(false);
@@ -197,6 +201,10 @@ export function AdminDashboard({
     messageFontScale: settings.messageFontScale,
     messageLines: settings.messageLines,
     messageBoxScale: settings.messageBoxScale,
+    iconScale: settings.iconScale,
+    iconSpeed: settings.iconSpeed,
+    countdownSize: settings.countdownSize,
+    musicOff: settings.musicOff,
       disabledBuiltInIds: settings.disabledBuiltInIds,
     });
   }, [settings]);

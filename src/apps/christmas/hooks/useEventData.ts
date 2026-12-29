@@ -161,7 +161,7 @@ export function useApprovedWishes(enabled = true) {
 }
 
 /**
- * The 10 most-liked wishes of ALL time (old or new), straight from the server: a query ordered by hearts,
+ * The most-liked wishes of ALL time (more than the 10 shown, to make up for switched-off icons), straight from the server: a query ordered by hearts,
  * so the ranking never depends on how many wishes the main screen holds.
  */
 export function useTopWishes(enabled = true) {
@@ -169,7 +169,7 @@ export function useTopWishes(enabled = true) {
 
   useEffect(() => {
     if (!enabled) return;
-    const q = query(collection(db, 'wishes'), orderBy('hearts', 'desc'), limit(10));
+    const q = query(collection(db, 'wishes'), orderBy('hearts', 'desc'), limit(60));
     const unsub = onSnapshot(
       q,
       (snap) => setWishes(snap.docs.map((d) => docToWish(d)).filter((w) => (w.hearts ?? 0) > 0)),
@@ -338,6 +338,10 @@ export async function saveStageSettings(next: Omit<StageSettings, 'updatedAt'>) 
     qrScale: Math.round(Math.min(2.5, Math.max(0.5, Number(next.qrScale) || 1)) * 100) / 100,
     messageFontScale: Math.round(Math.min(2, Math.max(0.5, Number(next.messageFontScale) || 1)) * 100) / 100,
     messageBoxScale: Math.round(Math.min(2, Math.max(0.5, Number(next.messageBoxScale) || 1)) * 100) / 100,
+    iconScale: Math.round(Math.min(2, Math.max(0.5, Number(next.iconScale) || 0.8)) * 100) / 100,
+    iconSpeed: Math.round(Math.min(4, Math.max(0.2, Number(next.iconSpeed) || 0.2)) * 100) / 100,
+    countdownSize: Math.round(Math.min(80, Math.max(12, Number(next.countdownSize) || 30))),
+    musicOff: Boolean(next.musicOff),
     messageLines: Math.round(Math.min(5, Math.max(1, Number(next.messageLines) || 2))),
     disabledBuiltInIds: next.disabledBuiltInIds.slice(0, VALIDATION_LIMITS.DISABLED_BUILT_IN_MAX),
     updatedAt: serverTimestamp(),

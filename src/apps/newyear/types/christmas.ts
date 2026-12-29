@@ -97,6 +97,14 @@ export interface StageSettings {
   messageLines: number;
   /** Width multiplier of the wish card on the main screen, 0.5–2 (1 = normal). */
   messageBoxScale: number;
+  /** Sticker size on the main screen (0.5-2), set with the on-screen buttons. */
+  iconScale: number;
+  /** Sticker movement speed (0.2-4), set with the on-screen buttons. */
+  iconSpeed: number;
+  /** Countdown text size in px (12-80), set with the on-screen buttons. */
+  countdownSize: number;
+  /** Music paused on every screen. */
+  musicOff: boolean;
   /** How springy sticker collisions are, 0.5–1.5 (1 = normal). */
   stickerBounce: number;
   /** Switch カラーテーマ by time of day (see THEME_SCHEDULE). When on, `theme` is ignored. */
@@ -237,6 +245,10 @@ export const DEFAULT_STAGE_SETTINGS: StageSettings = {
   messageFontScale: 1,
   messageLines: 2,
   messageBoxScale: 1,
+  iconScale: 0.8,
+  iconSpeed: 0.2,
+  countdownSize: 30,
+  musicOff: false,
   stickerBounce: 1,
   themeAuto: true,
   lanternScale: 1,

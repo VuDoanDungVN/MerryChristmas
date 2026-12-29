@@ -181,6 +181,10 @@ service cloud.firestore {
         'messageFontScale',
         'messageLines',
         'messageBoxScale',
+        'iconScale',
+        'iconSpeed',
+        'countdownSize',
+        'musicOff',
         'disabledBuiltInIds',
         'updatedAt'
       ]) &&
@@ -202,6 +206,10 @@ service cloud.firestore {
       (!('messageFontScale' in data) || (data.messageFontScale is number && data.messageFontScale >= 0.5 && data.messageFontScale <= 2)) &&
       (!('messageLines' in data) || (data.messageLines is int && data.messageLines >= 1 && data.messageLines <= 5)) &&
       (!('messageBoxScale' in data) || (data.messageBoxScale is number && data.messageBoxScale >= 0.5 && data.messageBoxScale <= 2)) &&
+      (!('iconScale' in data) || (data.iconScale is number && data.iconScale >= 0.5 && data.iconScale <= 2)) &&
+      (!('iconSpeed' in data) || (data.iconSpeed is number && data.iconSpeed >= 0.2 && data.iconSpeed <= 4)) &&
+      (!('countdownSize' in data) || (data.countdownSize is number && data.countdownSize >= 12 && data.countdownSize <= 80)) &&
+      (!('musicOff' in data) || data.musicOff is bool) &&
       isValidDisabledBuiltInIds(data.disabledBuiltInIds) &&
       data.updatedAt is timestamp;
     }
